@@ -408,6 +408,11 @@ class Handler(BaseHTTPRequestHandler):
             self.answer({'error': {'kind': 'busy', 'message': str(e)}}, 503)
         except TimeoutError as e:
             self.answer({'error': {'kind': 'timeout', 'message': str(e)}}, 200)
+        except ValueError as e:
+            # (a statement that Lean cannot read, e.g. a gap of the game filled with a term of a wrong
+            # type: an answer, not a failure of the server, so that the game does not ask again)
+            if not str(e).startswith('the statement has errors'): raise
+            self.answer({'error': {'kind': 'statement', 'message': str(e).removeprefix('the statement has errors: ')}}, 200)
         except Exception as e:  # a request that cannot be answered must not end the server
             self.answer({'error': {'kind': 'server', 'message': f'{type(e).__name__}: {e}'}}, 500)
 
