@@ -59,6 +59,8 @@
           for (const p of this.pending.values()) p.reject(new Error('Connection closed'))
           this.pending.clear()
           this.closed = true
+          // closed by the server (or the network): the level must be opened again on the next move
+          if (connection === this) disconnect()
         }
         ws.onopen = async () => {
           try {
@@ -103,6 +105,44 @@
     if (!connection || connection.closed) connection = new Connection(relayUrl())
     await connection.ready
     return connection
+  }
+
+  // Every connection costs a Lean process on the game server, so the page gives it back as soon
+  // as it is not needed: when the page is left, after a while in the background, and when the
+  // player has done nothing for a while. The level is then paused; clicking into the editor or
+  // typing connects again and opens the level anew.
+  const HIDDEN_MS = 2 * 60 * 1000, IDLE_MS = 15 * 60 * 1000
+  let hiddenTimer = null, idleTimer = null
+
+  function disconnect() {
+    clearTimeout(hiddenTimer); clearTimeout(idleTimer)
+    const level = activeLevel
+    activeLevel = null
+    if (level) {
+      clearInterval(level.keepAlive)
+      level.opened = false
+      if (!level.root.classList.contains('nng-completed'))
+        level.setStatus('Paused – click into the editor to continue.')
+    }
+    if (connection && !connection.closed) {
+      connection.closed = true
+      try { connection.ws.close() } catch {}
+    }
+    connection = null
+  }
+
+  function stillHere() {
+    clearTimeout(idleTimer)
+    if (connection && !connection.closed) idleTimer = setTimeout(disconnect, IDLE_MS)
+  }
+
+  if (!BACKEND) {
+    window.addEventListener('pagehide', disconnect)
+    document.addEventListener('visibilitychange', () => {
+      clearTimeout(hiddenTimer)
+      if (document.visibilityState === 'hidden') hiddenTimer = setTimeout(disconnect, HIDDEN_MS)
+    })
+    for (const ev of ['keydown', 'pointerdown']) document.addEventListener(ev, stillHere, { capture: true, passive: true })
   }
 
   // ---------------------------------------------------------------- translations
@@ -684,6 +724,7 @@
           if (this.opened && !conn.closed)
             conn.notify('$/lean/rpc/keepAlive', { uri: this.uri, sessionId })
         }, 10000)
+        stillHere()
         await this.check()
       } catch (e) {
         activeLevel = null

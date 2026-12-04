@@ -122,6 +122,9 @@ runs `leanprover-community/nng4` (it accepts WebSocket connections from other or
   translations.
 * The site is rendered with
   `NNG_RELAY_URL=wss://adam.math.hhu.de/websocket/g/leanprover-community/nng4`.
+* Every connection is a Lean process on that server, so `level.js` closes it when the page is
+  left (`pagehide`), after 2 minutes in the background and after 15 minutes without input; the
+  level is then paused and connects again on the next click or key.
 
 Every push to `main` builds and publishes it (GitHub Pages, source “GitHub Actions”):
 https://pfaffelh.github.io/nng-verso/
