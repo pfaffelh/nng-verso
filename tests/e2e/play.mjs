@@ -7,6 +7,8 @@ import fs from 'node:fs'
 // the sample proofs of nng4 (solutions.py); WORLDS=Tutorial,Addition plays only these
 const SOL = JSON.parse(fs.readFileSync(new URL('./solutions.json', import.meta.url)))
 const only = process.env.WORLDS ? new Set(process.env.WORLDS.split(',')) : null
+// LEVELS=3: only the first three levels of each world (against a game server: little load)
+const upTo = Number(process.env.LEVELS ?? 1e9)
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', headless: true })
 let failures = 0
 // the page of each world: from the links of the table of contents and the titles of the worlds
@@ -22,9 +24,11 @@ for (const [world, proofs] of Object.entries(SOL)) {
   if (only && !only.has(world)) continue
   const page = await browser.newPage({ viewport: { width: 1366, height: 800 } })
   page.on('pageerror', e => { failures++; console.log('PAGEERROR', e.message) })
+  // (requests to a game server, with their answers: that each instance is stopped)
+  if (process.env.LOG_SERVER) page.on('requestfinished', async r => { if (/\/api\/lean\//.test(r.url())) console.log('  server', r.method(), r.url().replace(/.*\/api\/lean\//, ''), (await r.response())?.status()) })
   await page.goto(base)
   await page.evaluate(b => { localStorage.clear(); localStorage.setItem('nng:tips', 'off'); if (b) localStorage.setItem('nng:backend', b) }, process.env.BACKEND ?? '')
-  for (const [k, lines] of Object.entries(proofs).sort((a, b) => a[0] - b[0]).map(([n, l]) => [Number(n) - 1, l])) {
+  for (const [k, lines] of Object.entries(proofs).sort((a, b) => a[0] - b[0]).map(([n, l]) => [Number(n) - 1, l]).filter(([k]) => k < upTo)) {
     await page.goto(`${base}${pages[world]}#level-${k + 1}`); await page.reload()
     const lvl = page.locator('.pg-level:not([hidden])')
     const idle = () => page.waitForFunction(() => !document.querySelector('.pg-level:not([hidden]) .pg-check[disabled]') || /🎉/.test(document.querySelector('.pg-status')?.textContent ?? ''), null, { timeout: 60000 })

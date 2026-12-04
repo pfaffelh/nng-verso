@@ -39,6 +39,8 @@
     'No variable in this goal for induction.': 'In diesem Ziel gibt es keine natürliche Zahl für eine Induktion.',
     'Which?': 'Welche?', 'Show statements': 'Aussagen zeigen', 'Hide statements': 'Aussagen verbergen',
     'Hint': 'Hinweis', 'More help': 'Mehr Hilfe',
+    'The game server is busy at the moment. Please try again later.': 'Der Spielserver ist gerade ausgelastet. Bitte versuche es später noch einmal.',
+    'Too many requests. Please wait a moment.': 'Zu viele Anfragen. Bitte warte einen Moment.',
     'The proof needs Lean, which cannot be reached here.': 'Der Beweis braucht Lean, das hier nicht erreichbar ist.',
   }
   const DE_TITLES = { 'Natural Number Game': 'Spiel der natürlichen Zahlen', 'Table of Contents': 'Inhalt', 'Contents': 'Inhalt' }
@@ -113,6 +115,85 @@
       return localStorage.getItem('nng:backend') ?? served
     } catch { return served }
   })()
+
+  // Or Lean on a leangame server (lean4game, its REST API: `doc/server/api.md`), when the site is built
+  // with `NNG_SERVER` (`data-server` on the levels, e.g. the proxy https://lean.mathematik.uni-freiburg.de/hhu
+  // of the Lean Game Server of the HHU; `data-game`, e.g. leanprover-community/nng4). One Lean instance
+  // for the page, started with the first check; a keepalive once a minute while the page is visible
+  // and the player active (the server stops an instance after 5 minutes without one), and a stop when
+  // the page is left: every instance is a Lean process on the server. A check answered with 404 (the
+  // instance is gone) starts a new one.
+  const server = () => {
+    const r = document.querySelector('.pg-level')
+    return r?.dataset.server ? { base: r.dataset.server.replace(/\/$/, ''), game: r.dataset.game || 'leanprover-community/nng4' } : null
+  }
+  const HHU = () => !!server()
+  const LEAN = () => HHU() || !!BACKEND
+  const api = path => `${server().base}/api${path}`
+  class HttpError extends Error { constructor(status, text) { super(`${status}${text ? ': ' + text : ''}`); this.status = status } }
+  async function postJson(path, body) {
+    const r = await fetch(api(path), body === undefined ? { method: 'POST' } :
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (!r.ok) { let text = ''; try { text = (await r.json()).error ?? '' } catch {}; throw new HttpError(r.status, text) }
+    return r.json()
+  }
+  const KEEPALIVE_MS = 60 * 1000, IDLE_MS = 25 * 60 * 1000
+  let instance = null, instanceId = null, lastActivity = Date.now()
+  function getInstance() {
+    if (instance) return instance
+    const p = postJson(`/lean/start/${server().game}`).then(r => { if (instance === p) instanceId = r.id; else stopById(r.id); return r.id })
+    instance = p
+    p.catch(() => { if (instance === p) instance = null })
+    return p
+  }
+  const forgetInstance = id => { if (instanceId === id) { instance = null; instanceId = null } }
+  function stopById(id) {
+    const url = api(`/lean/instances/${id}/stop`)
+    if (!navigator.sendBeacon(url)) fetch(url, { method: 'POST', keepalive: true }).catch(() => {})
+  }
+  function stopInstance() { const id = instanceId; instance = null; instanceId = null; if (id) stopById(id) }
+  function keepalive() {
+    const id = instanceId
+    if (!id || document.visibilityState !== 'visible' || Date.now() - lastActivity > IDLE_MS) return
+    postJson(`/lean/instances/${id}/keepalive`).catch(e => { if (e.status === 404) forgetInstance(id) })
+  }
+  async function checkProof(input) {
+    for (let attempt = 0; ; attempt++) {
+      const id = await getInstance()
+      try { return await postJson(`/lean/instances/${id}/check`, input) }
+      catch (e) { if (e.status !== 404 || attempt > 0) throw e; forgetInstance(id) }
+    }
+  }
+  function serverLifecycle() {
+    if (!HHU()) return
+    setInterval(keepalive, KEEPALIVE_MS)
+    for (const ev of ['keydown', 'pointerdown']) document.addEventListener(ev, () => { lastActivity = Date.now() }, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', keepalive)
+    window.addEventListener('pagehide', stopInstance)
+  }
+  // A proof checked by the server, in the form the game knows from the bridge: for each step the
+  // goals as Lean prints them and their errors; for the last step the goals with hovers (the server's
+  // tagged text and popups, as the bridge's `game_hovers` gives them) and the hints of each goal.
+  async function serverCheck(world, level, lines) {
+    let r
+    try { r = await checkProof({ world, level, difficulty: 1, inventory: [], tactics: lines, hovers: true, language: LANG }) }
+    catch (e) {
+      return { error: { message: e.status === 503 ? tr('The game server is busy at the moment. Please try again later.')
+        : e.status === 429 ? tr('Too many requests. Please wait a moment.') : tr('Lean cannot be reached: {e}', { e: e.message ?? String(e) }) } }
+    }
+    const docs = r.hoverDocs ?? []
+    const text = g => [...(g.userName ? [`case ${g.userName}`] : []),
+      ...g.hyps.map(h => `${h.names.join(' ')} : ${h.type}${h.value != null ? ' := ' + h.value : ''}`), `⊢ ${g.type}`].join('\n')
+    const steps = r.steps.map(st => ({ goals: st.goals.map(text), diags: st.diagnostics.map(d => ({ severity: d.severity, message: { text: d.message } })) }))
+    const last = r.steps[r.steps.length - 1]
+    steps[steps.length - 1].hovers = {
+      goals: last.goals.map(g => ({ case: g.userName ?? null, type: g.typeWithHover ?? { text: g.type },
+        hyps: g.hyps.map(h => ({ names: h.names, type: h.typeWithHover ?? { text: h.type }, value: h.value != null ? h.valueWithHover ?? { text: h.value } : null })) })),
+      hovers: (r.hovers ?? []).map(h => ({ type: h.type ?? null, expr: h.expr ?? null, doc: h.doc != null ? (docs[h.doc] ?? '').split('\n\n')[0] : null })),
+    }
+    steps[steps.length - 1].info = last.goals.map(g => g.hints ?? [])
+    return { steps, completed: r.completed }
+  }
 
   // Lean's names as the player sees them: without the namespace of the game
   const leanText = m => String(m).replace(/\bMyNat\./g, '')
@@ -453,27 +534,38 @@
     // the statement as Lean gets it: the game knows the theorem already, so as an example
     get leanStatement() { return this.statement.replace(/^\s*(theorem|lemma)\s+\S+/, 'example') }
     async begin() {
-      if (!BACKEND) { this.render(); return }
+      if (!LEAN()) { this.render(); return }
       this.busy = true; this.render()
       try {
-        const r = await this.post('/start', { context: this.context, statement: this.leanStatement })
-        if (r.error) { this.error = r.error.message; this.goals = null }
-        else { this.session = r.session; this.goals = r.state.goals.map(cleanGoal); await this.check(this.lines, true) }
+        if (HHU()) { if (await this.check(this.lines, true) || this.states) this.session = 'server' }
+        else {
+          const r = await this.post('/start', { context: this.context, statement: this.leanStatement })
+          if (r.error) { this.error = r.error.message; this.goals = null }
+          else { this.session = r.session; this.goals = r.state.goals.map(cleanGoal); await this.check(this.lines, true) }
+        }
       } catch (e) { this.error = tr('Lean cannot be reached: {e}', { e: String(e) }) }
       this.busy = false; this.render(); this.onHints?.()
     }
-    // Lean on the proof `lines`: on success they become the proof, else the error is shown
-    async check(lines, quiet = false) {
+    // Lean on `lines`: the bridge (the REPL) or the server, in one form (steps with the goals as text)
+    async leanOn(lines) {
+      if (HHU()) return serverCheck(this.world, this.levelNo, lines)
       const sent = lines.join('\n')
       const info = `game_hints "${this.world}" ${this.levelNo}`
       let r = await this.post('/check', { session: this.session, proof: sent, hovers: true, info })
       // (Lean on the server has forgotten the proof, after a restart: start it anew and ask once more)
       if (r.error?.kind === 'session') {
         const s = await this.post('/start', { context: this.context, statement: this.leanStatement })
-        if (s.error) { this.error = s.error.message; return false }
+        if (s.error) return s
         this.session = s.session
         r = await this.post('/check', { session: this.session, proof: sent, hovers: true, info })
       }
+      if (r.error) return r
+      for (const st of r.steps) st.goals = st.goals.map(g => g.goal.text)
+      return r
+    }
+    // Lean on the proof `lines`: on success they become the proof, else the error is shown
+    async check(lines, quiet = false) {
+      const r = await this.leanOn(lines)
       if (r.error) { this.error = r.error.message; return false }
       this.hoverInfo = r.steps[r.steps.length - 1].hovers ?? null
       // (the hints of nng4 for the goal now: those of the first goal; see hintText)
@@ -484,14 +576,14 @@
         // (restoring saved lines: keep those before the first that fails)
         if (quiet) {
           const i = r.steps.findIndex(st => st.diags.some(d => d.severity === 1)), k = Math.max(1, i < 0 ? r.steps.length : i)
-          this.lines = lines.slice(0, k - 1); this.goals = r.steps[k - 1].goals.map(g => cleanGoal(g.goal.text))
-          this.states = r.steps.slice(0, k).map(st => st.goals.map(g => cleanGoal(g.goal.text)))
+          this.lines = lines.slice(0, k - 1); this.goals = r.steps[k - 1].goals.map(g => cleanGoal(g))
+          this.states = r.steps.slice(0, k).map(st => st.goals.map(g => cleanGoal(g)))
         }
         return false
       }
       this.lines = lines; this.error = ''
-      this.goals = r.steps[r.steps.length - 1].goals.map(g => cleanGoal(g.goal.text))
-      this.states = r.steps.map(st => st.goals.map(g => cleanGoal(g.goal.text)))
+      this.goals = r.steps[r.steps.length - 1].goals.map(g => cleanGoal(g))
+      this.states = r.steps.map(st => st.goals.map(g => cleanGoal(g)))
       if (this.view >= this.states.length - 1) this.view = null
       store.set(this.key + ':lines', JSON.stringify(lines))
       this.done = r.completed
@@ -519,7 +611,7 @@
       this.choice = null
       if (!line || this.busy || this.done) return
       if (!this.session) {
-        if (!BACKEND) return
+        if (!LEAN()) return
         await this.begin()
         if (!this.session) { this.failed = line; this.error ||= tr('Lean cannot be reached: {e}', { e: '' }); this.render(); return }
       }
@@ -678,7 +770,7 @@
       const head = el('h3', 'pg-proof-head', tr('Proof'))
       const stmt = el('pre', 'pg-proof-statement', this.statement)
       const parts = [stmt]
-      if (!BACKEND) {
+      if (!LEAN()) {
         parts.push(el('div', 'pg-info pg-warn', tr('The proof needs Lean, which cannot be reached here.')))
         const main = el('div', 'pg-proof-main'); main.append(...parts); this.box.replaceChildren(main)
         return
@@ -1080,6 +1172,7 @@
     applyLang()
     translatePage()
     languageSwitch()
+    serverLifecycle()
     loadCatalogue().finally(() => {}); stage()
     startButton()
     worldMap()

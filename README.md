@@ -1,18 +1,25 @@
 # Natural Number Game in Verso (prototype)
 
-> **Branch `repl`**: the game in the style of the [probability game](https://lean.mathematik.uni-freiburg.de/main/),
-> played against the Lean REPL instead of a lean4game server, at
-> <https://lean.mathematik.uni-freiburg.de/nng-repl/>. nng4 is at its newest version (Lean v4.36.0);
-> the site (`site/NNGSite`: `Level.lean`, `game.js`, `game.css`, `context.lean`) writes each level as a
-> `pg-level`, and `game.js` (taken over from the probability game and adapted) makes the stage: one
-> level at a time, the proof line by line with the goal after each line, the inventory on the right,
-> the texts of worlds and levels as tips, English and German, a mode for phones. Lean is the bridge of
-> the probability game (`server/bridge.py` there) with `import Game` and the context
-> `site/NNGSite/context.lean` (`namespace MyNat`, and `game_hovers` for hovering over the goals). The
-> rules of a level (its tactics, the theorems still locked) are kept by the page. Locally:
-> `cd nng4 && lake exe cache get && lake build`, then in `site` `lake exe nng-site`, and the bridge in
-> `nng4` on port 8092 (`BASE="import Game" python3 -I …/bridge.py 8092`); tests: `tests/e2e/play.mjs`.
-> Deployed by `server/nng-repl.sh` of the probability game.
+> **The game in the style of the [probability game](https://lean.mathematik.uni-freiburg.de/main/)**, with the
+> same site and controls on two backends:
+> * <https://pfaffelh.github.io/nng-verso/>: against the Lean Game Server of the HHU (leangame, its REST
+>   API), through the proxy https://lean.mathematik.uni-freiburg.de/hhu (built with `NNG_SERVER` and
+>   `NNG_GAME`, see below);
+> * <https://lean.mathematik.uni-freiburg.de/nng-repl/>: against the Lean REPL, through the bridge of the
+>   probability game (`server/bridge.py` there, `import Game` in nng4, the context
+>   `site/NNGSite/context.lean`: `namespace MyNat`, `game_hovers` for hovering over the goals and
+>   `game_hints`, lean4game's hints of a level for the goals now); deployed by `server/nng-repl.sh` of the
+>   probability game.
+>
+> nng4 is at its newest version (Lean v4.36.0). The site (`site/NNGSite`: `Level.lean`, `game.js`,
+> `game.css`) writes each level as a `pg-level`, and `game.js` (taken over from the probability game
+> and adapted) makes the stage: one level at a time, the proof line by line with the goal after each
+> line, keys and inventory on the right, the texts of worlds and levels and the hints of nng4 as tips,
+> English and German, a mode for phones. The rules of a level (its tactics, the theorems still locked)
+> are kept by the page. Locally: `cd nng4 && lake exe cache get && lake build`, then in `site`
+> `lake exe nng-site`, and the bridge in `nng4` on port 8092 (`BASE="import Game" python3 -I …/bridge.py
+> 8092`). Tests: `tests/e2e/play.mjs` plays all 79 levels with the sample proofs of nng4
+> (`solutions.py`); against a game server only a few (`WORLDS=Tutorial LEVELS=3`).
 
 
 A static [Verso](https://github.com/leanprover/verso) site that presents the levels of the
@@ -136,7 +143,7 @@ The site runs without a server of our own: as static pages on GitHub Pages, play
   for its German translations.
 * The site is rendered with `NNG_SERVER=https://lean.mathematik.uni-freiburg.de/hhu
   NNG_GAME=leanprover-community/nng4`.
-* `level.js` uses leangame's REST API (`doc/server/api.md` in lean4game): one Lean instance per
+* `game.js` uses leangame's REST API (`doc/server/api.md` in lean4game): one Lean instance per
   page (`/api/lean/start/…`), each version of the proof checked by `/api/lean/instances/<id>/check`,
   a keepalive once a minute while the page is visible and the player active, and `…/stop` when the
   page is left. Every instance is a Lean process on the server.

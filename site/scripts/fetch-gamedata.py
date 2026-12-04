@@ -5,7 +5,7 @@ can be built without building nng4 (and Mathlib), and its texts and levels match
 server runs.
 
 The files are written as lean4game's `MakeGame` writes them (`game.json`, `level__<World>__<n>.json`,
-`doc__<Kind>__<name>.json`), with its former field names (`lemmas`, `lemmaTab`).
+`doc__<kind>__<name>.json`), with the theorems also under their former field names (`lemmas`, `lemmaTab`).
 
 Usage: python3 scripts/fetch-gamedata.py [base URL] [target directory]
 """
@@ -42,14 +42,14 @@ def get(name):
 game = get('game.json')
 inventory = get('inventory.json')
 docs = set()
-for kind, prefix in [('tactics', 'Tactic'), ('lemmas', 'Theorem'), ('definitions', 'Definition')]:
+for kind, prefix in [('tactics', 'tactic'), ('lemmas', 'theorem'), ('definitions', 'definition')]:
     docs |= {(prefix, i['name']) for i in inventory.get(kind, [])}
 n = 0
 for world, size in game['worldSize'].items():
     for level in range(1, size + 1):
         data = get(f'level__{world}__{level}.json')
         n += 1
-        for kind, prefix in [('tactics', 'Tactic'), ('lemmas', 'Theorem'), ('definitions', 'Definition')]:
+        for kind, prefix in [('tactics', 'tactic'), ('lemmas', 'theorem'), ('definitions', 'definition')]:
             docs |= {(prefix, i['name']) for i in data.get(kind, [])}
 missing = []
 for prefix, name in sorted(docs):

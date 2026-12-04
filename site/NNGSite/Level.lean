@@ -71,8 +71,14 @@ block_extension Block.nngLevel (world : String) (level : Nat) (attrs : String) w
     let attrs := match (data.getObjValAs? String "attrs").toOption.bind (Json.parse · |>.toOption) with
       | some (.obj kvs) => kvs.toArray.map fun (k, v) => (s!"data-{k}", v.getStr?.toOption.getD v.compress)
       | _ => #[]
+    -- Lean: the Lean REPL behind the bridge (`lean/` beside the site), or, built with `NNG_SERVER`
+    -- (and `NNG_GAME`), a leangame server: e.g. `NNG_SERVER=https://lean.mathematik.uni-freiburg.de/hhu
+    -- NNG_GAME=leanprover-community/nng4 lake exe nng-site` (the Lean Game Server of the HHU, through
+    -- the proxy of the probability game's server)
+    let server := (← IO.getEnv "NNG_SERVER").map (fun url => #[("data-server", url)]) |>.getD #[]
+    let server := server ++ ((← IO.getEnv "NNG_GAME").map (fun g => #[("data-game", g)]) |>.getD #[])
     pure <| .tag "div" (#[("class", "pg-level pg-leanonly"), ("data-world", world),
-        ("data-level", toString level), ("data-context", leanContext)] ++ attrs)
+        ("data-level", toString level), ("data-context", leanContext)] ++ attrs ++ server)
       (.tag "div" #[("class", "pg-text")] (← content.mapM goB))
   toTeX := none
 
