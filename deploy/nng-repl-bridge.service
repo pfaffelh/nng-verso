@@ -1,0 +1,20 @@
+[Unit]
+Description=Natural Number Game (nng-verso): Lean (repl/bridge.py with nng4, in bubblewrap)
+
+[Service]
+WorkingDirectory=%h/lean/nng-repl/nng4
+Environment=PATH=%h/.elan/bin:/usr/bin:/bin
+Environment="BASE=import Game"
+Environment=REPL=%h/lean/repl/.lake/build/bin/repl
+Environment=SANDBOX=1 POOL=1 TIMEOUT=20 MEMORY_GB=3
+Environment=ALLOWED=%h/lean/nng-repl-allowed.txt
+Environment=WARM=%h/lean/nng-repl-contexts
+ExecStart=/usr/bin/python3 -I %h/lean/nng-repl/repl/bridge.py 8092
+Restart=always
+RestartSec=5
+# (small: the probability game's bridge keeps its memory)
+MemoryMax=4G
+TasksMax=128
+
+[Install]
+WantedBy=default.target

@@ -5,11 +5,11 @@
 > * <https://lean.mathematik.uni-freiburg.de/nng-hhu/>: against the Lean Game Server of the HHU (leangame,
 >   its REST API), through the proxy `/hhu/` on the same host (built with `NNG_SERVER=/hhu` and
 >   `NNG_GAME`, see below);
-> * <https://lean.mathematik.uni-freiburg.de/nng-repl/>: against the Lean REPL, through the bridge of the
->   probability game (`server/bridge.py` there, `import Game` in nng4, the context
->   `site/NNGSite/context.lean`: `namespace MyNat`, `game_hovers` for hovering over the goals and
->   `game_hints`, lean4game's hints of a level for the goals now); deployed by `server/nng-repl.sh` of the
->   probability game.
+> * <https://lean.mathematik.uni-freiburg.de/nng-repl/>: against the Lean REPL, through `repl/bridge.py`
+>   (`import Game` in nng4, the context `site/NNGSite/context.lean`: `namespace MyNat`, `game_hovers`
+>   for hovering over the goals and `game_hints`, lean4game's hints of a level for the goals now);
+>   deployed by `deploy/nng-repl.sh`. **How the REPL approach works, and how to run it:
+>   [repl/README.md](repl/README.md).**
 >
 > nng4 is at its newest version (Lean v4.36.0). The site (`site/NNGSite`: `Level.lean`, `game.js`,
 > `game.css`) writes each level as a `pg-level`, and `game.js` (taken over from the probability game
@@ -17,7 +17,7 @@
 > line, keys and inventory on the right, the texts of worlds and levels and the hints of nng4 as tips,
 > English and German, a mode for phones. The rules of a level (its tactics, the theorems still locked)
 > are kept by the page. Locally: `cd nng4 && lake exe cache get && lake build`, then in `site`
-> `lake exe nng-site`, and the bridge in `nng4` on port 8092 (`BASE="import Game" python3 -I …/bridge.py
+> `lake exe nng-site`, and the bridge in `nng4` on port 8092 (`BASE="import Game" python3 -I ../repl/bridge.py
 > 8092`). Tests: `tests/e2e/play.mjs` plays all 79 levels with the sample proofs of nng4
 > (`solutions.py`); against a game server only a few (`WORLDS=Tutorial LEVELS=3`).
 
@@ -135,7 +135,7 @@ The demo runs on a separate machine as an unprivileged user:
 
 The same site, built with `NNG_SERVER=/hhu NNG_GAME=leanprover-community/nng4`, plays against the
 [Lean Game Server](https://adam.math.hhu.de) of the HHU Düsseldorf (leangame, which runs
-`leanprover-community/nng4`). `server/nng-repl.sh` of the probability game builds both sites on
+`leanprover-community/nng4`). `deploy/nng-repl.sh` builds both sites on
 lean.mathematik.uni-freiburg.de, `/nng-repl/` and `/nng-hhu/`, so the two backends can be compared.
 
 * `game.js` uses leangame's REST API (`doc/server/api.md` in lean4game): one Lean instance per
