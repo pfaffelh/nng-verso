@@ -47,6 +47,30 @@ block_extension Block.lang (lang : String) where
 @[directive] def de : DirectiveExpanderOf Unit
   | (), contents => do ``(Verso.Doc.Block.other (Block.lang "de") #[$(← contents.mapM elabBlock),*])
 
+-- Which Lean checks the proofs, in both languages: read when rendering, as `NNG_SERVER` (see
+-- `Block.nngLevel`): without it the REPL behind the bridge, with it a leangame server.
+block_extension Block.backend where
+  data := Json.null
+  traverse _ _ _ := pure none
+  extraJs := {JS.mk gameJs}
+  extraCss := {CSS.mk gameCss}
+  toHtml := some fun _ _ _ _ _ => do
+    let server := (← IO.getEnv "NNG_SERVER").getD ""
+    let (en, de) := if server.isEmpty then
+        ("The proofs are checked by the Lean REPL on this server, one line at a time.",
+         "Die Beweise prüft die Lean-REPL auf diesem Server, Zeile für Zeile.")
+      else
+        ("The proofs are checked by the Lean Game Server of the HHU Düsseldorf (leangame), through a proxy on this server.",
+         "Die Beweise prüft der Lean-Game-Server der HHU Düsseldorf (leangame), über einen Proxy auf diesem Server.")
+    pure <| .seq #[
+      .tag "div" #[("class", "pg-lang pg-lang-en"), ("lang", "en")] (.tag "p" #[] (.text true en)),
+      .tag "div" #[("class", "pg-lang pg-lang-de"), ("lang", "de")] (.tag "p" #[] (.text true de))]
+  toTeX := none
+
+/-- `:::backend` `:::`: which Lean checks the proofs (`Block.backend`). -/
+@[directive] def backend : DirectiveExpanderOf Unit
+  | (), _ => ``(Verso.Doc.Block.other Block.backend #[])
+
 -- A part of a level's texts: `intro` (the tip of the level), `concl` (after it is solved).
 block_extension Block.part (kind lang : String) where
   data := Json.mkObj [("kind", kind), ("lang", lang)]
