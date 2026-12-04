@@ -80,12 +80,16 @@ def insertCodeBlocks (s : String) (blocks : Array String) : String := Id.run do
       i := i + 1
   return out
 
-/-- Reads the translation catalogue, or an empty one for English. -/
-def loadTranslations : IO Json := do
-  if language == "en" || !(← translationFile.pathExists) then return Json.mkObj []
-  match Json.parse (← IO.FS.readFile translationFile) with
+/-- Reads the translation catalogue of a language, or an empty one for English. -/
+def loadTranslationsFor (lang : String) : IO Json := do
+  let file : System.FilePath := ".." / "nng4" / ".i18n" / lang / "Game.json"
+  if lang == "en" || !(← file.pathExists) then return Json.mkObj []
+  match Json.parse (← IO.FS.readFile file) with
   | .ok j => pure j
-  | .error e => throw <| IO.userError s!"Cannot parse {translationFile}: {e}"
+  | .error e => throw <| IO.userError s!"Cannot parse {file}: {e}"
+
+/-- Reads the translation catalogue, or an empty one for English. -/
+def loadTranslations : IO Json := loadTranslationsFor language
 
 /-- Translates a text of the game, keeping it unchanged if no translation exists. -/
 def translate (catalogue : Json) (s : String) : String :=

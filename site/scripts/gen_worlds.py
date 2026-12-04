@@ -69,7 +69,7 @@ for w in order:
         '',
         f'#doc (Manual) "{translate(nodes[w]["title"])}" =>',
         '',
-        # all levels of a world on one page, where level.js shows them one at a time
+        # all levels of a world on one page, where game.js shows them one at a time
         '%%%',
         'htmlSplit := .never',
         '%%%',
@@ -79,7 +79,7 @@ for w in order:
     ]
     for i in range(1, game['worldSize'][w] + 1):
         level = json.loads((gamedata / f'level__{w}__{i}.json').read_text())
-        lines += ['', f'# Level {i}: {title(translate(level["title"]))}', '', f':::level "{w}" {i}', ':::']
+        lines += ['', f':::level "{w}" {i}', ':::']
     path.write_text('\n'.join(lines) + '\n')
     print('wrote', path.relative_to(site))
 

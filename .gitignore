@@ -4,3 +4,4 @@ site/_deploy/
 node_modules/
 *.log
 proto/_out/
+tests/e2e/node_modules

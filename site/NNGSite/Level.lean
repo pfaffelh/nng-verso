@@ -2,13 +2,15 @@ import VersoManual
 import NNGSite.I18n
 
 /-!
-# Playable lean4game levels in Verso
+# Playable levels of the Natural Number Game in Verso, played against the Lean REPL
 
-The directive `:::level "World" n` embeds level `n` of world `World` of a lean4game game. At build
-time it reads the level data that `MakeGame` wrote to `.lake/gamedata` of the game, converts the
-Markdown texts (introduction, statement description, documentation of new tactics, conclusion) to
-Verso blocks and adds an editor. In the browser, `level.js` connects the editor to the lean4game
-server (leangame), which runs the game.
+The directive `:::level "World" n` embeds level `n` of world `World` of nng4. At build time it reads
+the level data that `MakeGame` wrote to `.lake/gamedata` of the game and writes a level as the
+probability game does (`pg-level`): its texts in English and German (the German ones from nng4's
+translations), the statement, the inventory (tactics and theorems with what they say) and the rules
+of the level (the tactics allowed, the theorems still locked). In the browser, `game.js` makes a
+stage of a world page (one level at a time, the texts as tips) and plays the proof line by line
+against the Lean REPL (the bridge of the probability game, `/start` and `/check`).
 -/
 
 open Lean Elab
@@ -21,132 +23,65 @@ namespace NNGSite
 /-- Where `MakeGame` stored the game data, relative to the site project. -/
 def gameDataDir : System.FilePath := ".." / "nng4" / ".lake" / "gamedata"
 
-def levelJs : String := include_str "level.js"
-def levelCss : String := include_str "level.css"
-/-- The map of the worlds in the table of contents, and the stage of a world page. -/
-def navJs : String := include_str "nav.js"
-def navCss : String := include_str "nav.css"
-/-- Translations for the hints, which the server sends in English. -/
-def hintCatalogue : String := include_str "../../nng4/.i18n/de/Game.json"
+def gameJs : String := include_str "game.js"
+def gameCss : String := include_str "game.css"
+/-- What Lean elaborates before a statement (`namespace MyNat`, and the goals with hovers). -/
+def leanContext : String := include_str "context.lean"
 
-/-- The page links of worlds (key `World`) and levels (key `World:n`), collected during traversal. -/
-def pageLinksKey : Name := `NNGSite.pageLinks
+-- Text in one language (`pg-lang-en`, `pg-lang-de`; `game.js` shows the one chosen).
+block_extension Block.lang (lang : String) where
+  data := Json.str lang
+  traverse _ _ _ := pure none
+  extraJs := {JS.mk gameJs}
+  extraCss := {CSS.mk gameCss}
+  toHtml := some fun _ goB _ data content => do
+    let lang := data.getStr?.toOption.getD "en"
+    pure <| .tag "div" #[("class", s!"pg-lang pg-lang-{lang}"), ("lang", lang)] (← content.mapM goB)
+  toTeX := none
 
-def pageLinks (state : TraverseState) : Json :=
-  match state.get? (α := Json) pageLinksKey with
-  | some (.ok j) => j
-  | _ => Json.mkObj []
+/-- `:::en` … `:::` and `:::de` … `:::`: text in one language. -/
+@[directive] def en : DirectiveExpanderOf Unit
+  | (), contents => do ``(Verso.Doc.Block.other (Block.lang "en") #[$(← contents.mapM elabBlock),*])
+@[directive] def de : DirectiveExpanderOf Unit
+  | (), contents => do ``(Verso.Doc.Block.other (Block.lang "de") #[$(← contents.mapM elabBlock),*])
 
-/-- Records the page that contains the current block under `key`. -/
-def registerPage (key : String) : ReaderT TraverseContext (StateT TraverseState (BuildLogT IO)) Unit := do
-  let link := (← read).path.link
-  let links := pageLinks (← get)
-  if (links.getObjValAs? String key).toOption != some link then
-    modify (·.set `NNGSite.pageLinks (links.setObjVal! key link))
+-- A part of a level's texts: `intro` (the tip of the level), `concl` (after it is solved).
+block_extension Block.part (kind lang : String) where
+  data := Json.mkObj [("kind", kind), ("lang", lang)]
+  traverse _ _ _ := pure none
+  toHtml := some fun _ goB _ data content => do
+    let kind := (data.getObjValAs? String "kind").toOption.getD ""
+    let lang := (data.getObjValAs? String "lang").toOption.getD "en"
+    pure <| .tag "div" #[("class", s!"pg-{kind} pg-lang pg-lang-{lang}"), ("lang", lang)] (← content.mapM goB)
+  toTeX := none
 
--- Wrapper of a level. Carries the world and level number for `level.js`.
-block_extension Block.nngLevel (world : String) (level : Nat) where
-  data := Json.mkObj [("world", world), ("level", level)]
-  traverse _ data _ := do
-    let world := (data.getObjValAs? String "world").toOption.getD ""
-    let level := (data.getObjValAs? Nat "level").toOption.getD 0
-    registerPage s!"{world}:{level}"
-    pure none
-  extraJs := {JS.mk levelJs}
-  extraCss := {CSS.mk levelCss}
-  extraDataFiles :=
-    if language == "en" then {} else {{ filename := "nng-i18n.json", contents := hintCatalogue.toUTF8 }}
+-- A level: its texts, and in its attributes what `game.js` needs to play it.
+block_extension Block.nngLevel (world : String) (level : Nat) (attrs : String) where
+  data := Json.mkObj [("world", world), ("level", level), ("attrs", attrs)]
+  traverse _ _ _ := pure none
+  extraJs := {JS.mk gameJs}
+  extraCss := {CSS.mk gameCss}
   toHtml := some fun _ goB _ data content => do
     let world := (data.getObjValAs? String "world").toOption.getD ""
     let level := (data.getObjValAs? Nat "level").toOption.getD 0
-    -- The game server (leangame's REST API) and the game are read when rendering, e.g.
-    -- `NNG_SERVER=https://adam.math.hhu.de NNG_GAME=leanprover-community/nng4 lake exe nng-site`;
-    -- without `NNG_SERVER`, the page's own host.
-    let relay := (← IO.getEnv "NNG_SERVER").map (fun url => #[("data-server", url)]) |>.getD #[]
-    let relay := relay ++ ((← IO.getEnv "NNG_GAME").map (fun g => #[("data-game", g)]) |>.getD #[])
-    pure <| .tag "div" (#[("class", "nng-level"), ("data-world", world), ("data-level", toString level),
-        ("data-lang", language)] ++ relay)
-      (← content.mapM goB)
+    let attrs := match (data.getObjValAs? String "attrs").toOption.bind (Json.parse · |>.toOption) with
+      | some (.obj kvs) => kvs.toArray.map fun (k, v) => (s!"data-{k}", v.getStr?.toOption.getD v.compress)
+      | _ => #[]
+    pure <| .tag "div" (#[("class", "pg-level pg-leanonly"), ("data-world", world),
+        ("data-level", toString level), ("data-context", leanContext)] ++ attrs)
+      (.tag "div" #[("class", "pg-text")] (← content.mapM goB))
   toTeX := none
 
--- The statement, a palette of the available tactics and theorems, the editor and the feedback area.
--- `allowed`: the tactics that may be used (also hidden ones), `locked`: the theorems of the game that
--- may not (yet); the frontend keeps to these rules (the backend is only Lean).
-block_extension Block.nngPlay (statement : String) (tactics lemmas lemmaTypes allowed locked : Array String) where
-  data := Json.mkObj [("statement", statement), ("tactics", toJson tactics), ("lemmas", toJson lemmas),
-    ("lemmaTypes", toJson lemmaTypes), ("allowed", toJson allowed), ("locked", toJson locked)]
-  traverse _ _ _ := pure none
-  toHtml := some fun _ _ _ data _ => do
-    let statement := (data.getObjValAs? String "statement").toOption.getD ""
-    let tactics := (data.getObjValAs? (Array String) "tactics").toOption.getD #[]
-    let lemmas := (data.getObjValAs? (Array String) "lemmas").toOption.getD #[]
-    let lemmaTypes := (data.getObjValAs? (Array String) "lemmaTypes").toOption.getD #[]
-    let allowed := (data.getObjValAs? (Array String) "allowed").toOption.getD #[]
-    let locked := (data.getObjValAs? (Array String) "locked").toOption.getD #[]
-    let div (cls : String) (inner : Html := .empty) : Html := .tag "div" #[("class", cls)] inner
-    -- `type` is the statement of a theorem; it decides between `rw`, `apply` and `exact`.
-    let button (cls name : String) (type : String := "") : Html :=
-      .tag "button" (#[("type", "button"), ("class", s!"nng-insert {cls}"), ("data-insert", name),
-        ("title", if type.isEmpty then "Click to insert" else s!"{name}{type}")] ++
-        (if type.isEmpty then #[] else #[("data-type", type)])) (.text true name)
-    let group (label : String) (buttons : Array Html) : Html :=
-      if buttons.isEmpty then .empty
-      else div "nng-palette-group" <| .seq <|
-        #[.tag "span" #[("class", "nng-palette-label")] (.text true label)] ++ buttons
-    pure <| .seq #[
-      .tag "pre" #[("class", "nng-statement"), ("data-allowed", ",".intercalate allowed.toList),
-        ("data-locked", ",".intercalate locked.toList)] (.text true statement),
-      div "nng-palette" <| .seq #[
-        group "Tactics" (tactics.map (button "nng-tactic")),
-        group "Theorems" ((lemmas.zip lemmaTypes).map fun (n, t) => button "nng-lemma" n t),
-        group "Symbols" (#["←", "·", "at"].map (button "nng-symbol") ++ #[
-          .tag "button" #[("type", "button"), ("class", "nng-newline"),
-            ("title", "New line with the same indentation")] (.text true "⏎ New line"),
-          .tag "button" #[("type", "button"), ("class", "nng-undo"), ("title", "Undo the last change")]
-            (.text true "↶ Undo")])
-      ],
-      div "nng-play" <| .seq #[
-        div "nng-editor-col" <| .seq #[
-          .tag "textarea" #[("class", "nng-editor"), ("spellcheck", "false"),
-            ("placeholder", "Type tactics here, one per line …")] .empty,
-          div "nng-status"
-        ],
-        div "nng-feedback-col" <| .seq #[
-          div "nng-goals", div "nng-hints", div "nng-messages"
-        ]
-      ]
-    ]
-  toTeX := none
-
--- Text shown only after the level has been solved.
-block_extension Block.nngConclusion where
-  traverse _ _ _ := pure none
-  toHtml := some fun _ goB _ _ content => do
-    pure <| .tag "div" #[("class", "nng-conclusion"), ("hidden", "")] (← content.mapM goB)
-  toTeX := none
-
--- The introduction of a world; records the world's page for the world map.
+-- The introduction of a world, with the map of the worlds (`data-map`) and their titles.
 block_extension Block.nngWorld (world : String) (map : String) where
   data := Json.mkObj [("world", world), ("map", map)]
-  traverse _ data _ := do
-    registerPage ((data.getObjValAs? String "world").toOption.getD "")
-    pure none
-  extraJs := {JS.mk navJs}
-  extraCss := {CSS.mk navCss}
-  -- (the worlds of the game, for the map in the table of contents, which `nav.js` draws)
+  traverse _ _ _ := pure none
+  extraJs := {JS.mk gameJs}
+  extraCss := {CSS.mk gameCss}
   toHtml := some fun _ goB _ data content => do
     let map := (data.getObjValAs? String "map").toOption.getD "[]"
     pure <| .tag "div" #[("class", "nng-world"), ("data-world", (data.getObjValAs? String "world").toOption.getD ""),
       ("data-map", map)] (← content.mapM goB)
-  toTeX := none
-
--- A collapsible section.
-block_extension Block.nngDetails (summary : String) where
-  data := Json.str summary
-  traverse _ _ _ := pure none
-  toHtml := some fun _ goB _ data content => do
-    let summary := data.getStr?.toOption.getD ""
-    pure <| .tag "details" #[] <| .seq #[.tag "summary" #[] (.text true summary), ← content.mapM goB]
   toTeX := none
 
 structure LevelConfig where
@@ -165,13 +100,22 @@ def readGameData (file : String) : DocElabM Json := do
   | .ok j => pure j
   | .error e => throwError "Cannot parse {path}: {e}"
 
-/-- Converts a Markdown text of the game to Verso blocks. -/
-def markdownBlocks (md : String) : DocElabM (Array Term) := do
+/-- Converts a Markdown text of the game, in a language, to Verso blocks. -/
+def markdownBlocks (md : String) (lang : String := "en") : DocElabM (Array Term) := do
   if md.all Char.isWhitespace then return #[]
-  let md := translate (← loadTranslations) md
+  let md := translate (← loadTranslationsFor lang) md
   let some doc := MD4Lean.parse md (MD4Lean.MD_DIALECT_GITHUB ||| MD4Lean.MD_FLAG_LATEXMATHSPANS)
     | throwError "Cannot parse Markdown:\n{md}"
   doc.blocks.mapM (Markdown.blockFromMarkdown · (handleHeaders := Markdown.strongEmphHeaders))
+
+/-- A text of the game in English and German, as two parts of kind `kind`. -/
+def bothLanguages (kind md : String) : DocElabM (Array Term) := do
+  let mut out := #[]
+  for lang in ["en", "de"] do
+    let blocks ← markdownBlocks md lang
+    unless blocks.isEmpty do
+      out := out.push (← ``(Verso.Doc.Block.other (Block.part $(quote kind) $(quote lang)) #[$blocks,*]))
+  return out
 
 /-- An inventory entry of the level data. -/
 structure Item where
@@ -188,19 +132,25 @@ deriving FromJson
 def available (items : Array Item) : Array Item :=
   items.filter fun i => !i.locked && !i.hidden && !i.disabled
 
-/-- The documentation of the items that are new in this level. -/
-def newItemDocs (docPrefix : String) (items : Array Item) : DocElabM (Array Term) := do
-  let mut out := #[]
-  for i in (available items).filter (·.new) do
-    let doc ← readGameData s!"doc__{docPrefix}__{i.name}.json"
-    let content := (doc.getObjValAs? String "content").toOption.getD ""
-    let blocks ← markdownBlocks content
-    out := out.push <| ← ``(Verso.Doc.Block.other (Block.nngDetails $(quote s!"New: {i.displayName}"))
-      #[$blocks,*])
-  return out
+/-- The first paragraph of a documentation text that is no heading: what the tip and the
+inventory show of it. -/
+def summary (md : String) : String :=
+  let paras := (md.splitOn "\n\n").map (·.trimAscii.copy) |>.filter fun p => !p.isEmpty && !p.startsWith "#"
+  (paras.headD "").replace "\n" " "
+
+/-- An item for `game.js`: its name, kind, statement, what it says in English and German, and what
+a tap puts into the input (`insert`, with `$+` where the cursor goes). -/
+def itemJson (kind : String) (i : Item) : DocElabM Json := do
+  let file := s!"doc__{kind}__{i.name}.json"
+  let doc ← if ← (gameDataDir / file).pathExists then readGameData file else pure (Json.mkObj [])
+  let content := (doc.getObjValAs? String "content").toOption.getD ""
+  let de := translate (← loadTranslationsFor "de") content
+  return Json.mkObj [("name", i.displayName), ("full", i.name), ("kind", kind),
+    ("sig", i.altTitle.trimAscii.copy), ("new", i.new), ("en", summary content), ("de", summary de),
+    ("insert", (doc.getObjValAs? String "insert").toOption.getD "")]
 
 /--
-Embeds a playable level of the game. Optional content of the directive is shown before the editor.
+Embeds a playable level of the game.
 
 ```
 :::level "Addition" 3
@@ -209,37 +159,37 @@ Embeds a playable level of the game. Optional content of the directive is shown 
 -/
 @[directive]
 def level : DirectiveExpanderOf LevelConfig
-  | cfg, contents => do
+  | cfg, _ => do
     let data ← readGameData s!"level__{cfg.world}__{cfg.level}.json"
     let str (key : String) := (data.getObjValAs? String key).toOption.getD ""
     let items (key : String) := (data.getObjValAs? (Array Item) key).toOption.getD #[]
-    let intro ← markdownBlocks (str "introduction")
-    let extra ← contents.mapM elabBlock
-    let descr ← markdownBlocks (str "descrText")
-    let inventory :=
-      (← newItemDocs "Tactic" (items "tactics")) ++ (← newItemDocs "Theorem" (items "lemmas")) ++
-      (← newItemDocs "Definition" (items "definitions"))
-    let tactics := (available (items "tactics")).map (·.displayName)
-    let lemmas := (available (items "lemmas")).map (·.displayName)
-    let lemmaTypes := (available (items "lemmas")).map (·.altTitle)
+    -- (the theorems: `lemmas` in the game data of older versions of lean4game, `theorems` now)
+    let theorems := items "lemmas" ++ items "theorems"
+    let intro ← bothLanguages "intro" (str "introduction")
+    let concl ← bothLanguages "concl" (str "conclusion")
+    let mut inv := #[]
+    for i in available (items "tactics") do inv := inv.push (← itemJson "tactic" i)
+    for i in available theorems do inv := inv.push (← itemJson "theorem" i)
     let usable (i : Item) := !i.locked && !i.disabled
     let allowed := ((items "tactics").filter usable).map (·.name)
     -- (by the short and the full name)
-    let locked := ((items "lemmas").filter (!usable ·)).flatMap fun i => #[i.displayName, i.name]
-    let conclusion ← markdownBlocks (str "conclusion")
-    -- Strip the trailing `:= by` from the statement as shown in lean4game.
+    let locked := (theorems.filter (!usable ·)).flatMap fun i => #[i.displayName, i.name]
+    -- the statement as lean4game shows it, without `:= by`
     let statement := ":=".intercalate ((str "descrFormat").splitOn ":=").dropLast |>.trimAsciiEnd.copy
-    let play ← ``(Verso.Doc.Block.other (Block.nngPlay $(quote statement) $(quote tactics) $(quote lemmas) $(quote lemmaTypes) $(quote allowed) $(quote locked)) #[])
-    let concl ← ``(Verso.Doc.Block.other Block.nngConclusion #[$conclusion,*])
-    let all := intro ++ extra ++ descr ++ inventory ++ #[play, concl]
-    ``(Verso.Doc.Block.other (Block.nngLevel $(quote cfg.world) $(quote cfg.level)) #[$all,*])
+    let deCat ← loadTranslationsFor "de"
+    let attrs := Json.mkObj [("statement", statement), ("title", str "title"),
+      ("title-de", translate deCat (str "title")),
+      ("allowed", ",".intercalate allowed.toList), ("locked", ",".intercalate locked.toList),
+      ("items", (Json.arr inv).compress)]
+    ``(Verso.Doc.Block.other (Block.nngLevel $(quote cfg.world) $(quote cfg.level) $(quote attrs.compress)) #[$(intro ++ concl),*])
 
 
-/-! The worlds of the game, for the world maps (the big one and the one in the table of contents). -/
+/-! The worlds of the game, for the map of the worlds in the table of contents. -/
 
 structure MapWorld where
   world : String
   title : String
+  titleDe : String := ""
   size : Nat
   preds : Array String
   x : Float := 0
@@ -283,13 +233,15 @@ def gameWorlds : DocElabM (Array MapWorld) := do
     | throwError "No worlds in game data"
   let edges : Array (Array String) :=
     (game.getObjVal? "worlds" >>= (·.getObjValAs? (Array (Array String)) "edges")).toOption.getD #[]
-  let catalogue ← loadTranslations
-  let worlds := nodes.toArray.map fun (name, node) => {
-    world := name
-    title := translate catalogue <| (node.getObjValAs? String "title").toOption.getD name
-    size := (game.getObjVal? "worldSize" >>= (·.getObjValAs? Nat name)).toOption.getD 0
-    preds := edges.filterMap fun e => if e[1]? == some name then e[0]? else none
-    : MapWorld }
+  let catalogue ← loadTranslationsFor "de"
+  let worlds := nodes.toArray.map fun (name, node) =>
+    let title := (node.getObjValAs? String "title").toOption.getD name
+    { world := name
+      title
+      titleDe := translate catalogue title
+      size := (game.getObjVal? "worldSize" >>= (·.getObjValAs? Nat name)).toOption.getD 0
+      preds := edges.filterMap fun e => if e[1]? == some name then e[0]? else none
+      : MapWorld }
   return layoutWorlds worlds
 
 structure WorldConfig where
@@ -298,7 +250,7 @@ structure WorldConfig where
 instance : FromArgs WorldConfig DocElabM where
   fromArgs := WorldConfig.mk <$> .positional `world .string
 
-/-- The introduction of a world, from the game data. -/
+/-- The introduction of a world, from the game data (the tip at its first level). -/
 @[directive]
 def worldIntro : DirectiveExpanderOf WorldConfig
   | cfg, _ => do
@@ -306,8 +258,15 @@ def worldIntro : DirectiveExpanderOf WorldConfig
     let some intro := (game.getObjVal? "worlds" >>= (·.getObjVal? "nodes")
         >>= (·.getObjVal? cfg.world) >>= (·.getObjValAs? String "introduction")).toOption
       | throwError "World {cfg.world} not found in game data"
-    let blocks ← markdownBlocks intro
+    let blocks ← bothLanguages "world-intro" intro
     let map := (toJson (← gameWorlds)).compress
     ``(Verso.Doc.Block.other (Block.nngWorld $(quote cfg.world) $(quote map)) #[$blocks,*])
+
+/-- The worlds' data on the front page (`game.js` draws the map in the table of contents). -/
+@[directive]
+def worldMap : DirectiveExpanderOf Unit
+  | (), _ => do
+    let map := (toJson (← gameWorlds)).compress
+    ``(Verso.Doc.Block.other (Block.nngWorld "" $(quote map)) #[])
 
 end NNGSite

@@ -1,5 +1,20 @@
 # Natural Number Game in Verso (prototype)
 
+> **Branch `repl`**: the game in the style of the [probability game](https://lean.mathematik.uni-freiburg.de/main/),
+> played against the Lean REPL instead of a lean4game server, at
+> <https://lean.mathematik.uni-freiburg.de/nng-repl/>. nng4 is at its newest version (Lean v4.36.0);
+> the site (`site/NNGSite`: `Level.lean`, `game.js`, `game.css`, `context.lean`) writes each level as a
+> `pg-level`, and `game.js` (taken over from the probability game and adapted) makes the stage: one
+> level at a time, the proof line by line with the goal after each line, the inventory on the right,
+> the texts of worlds and levels as tips, English and German, a mode for phones. Lean is the bridge of
+> the probability game (`server/bridge.py` there) with `import Game` and the context
+> `site/NNGSite/context.lean` (`namespace MyNat`, and `game_hovers` for hovering over the goals). The
+> rules of a level (its tactics, the theorems still locked) are kept by the page. Locally:
+> `cd nng4 && lake exe cache get && lake build`, then in `site` `lake exe nng-site`, and the bridge in
+> `nng4` on port 8092 (`BASE="import Game" python3 -I …/bridge.py 8092`); tests: `tests/e2e/play.mjs`.
+> Deployed by `server/nng-repl.sh` of the probability game.
+
+
 A static [Verso](https://github.com/leanprover/verso) site that presents the levels of the
 [Natural Number Game](https://github.com/leanprover-community/nng4) and lets players solve them
 against the unchanged [lean4game](https://github.com/leanprover-community/lean4game) backend.
