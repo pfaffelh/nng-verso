@@ -1,24 +1,42 @@
 #!/usr/bin/env python3
-"""Downloads the game data of nng4 from a lean4game server (by default the Lean Game Server of the
+"""Downloads the game data of nng4 from a leangame server (lean4game, its REST API) (by default the Lean Game Server of the
 HHU Düsseldorf) into ../nng4/.lake/gamedata, where the site reads it when it is built. So the site
 can be built without building nng4 (and Mathlib), and its texts and levels match the game that the
 server runs.
+
+The files are written as lean4game's `MakeGame` writes them (`game.json`, `level__<World>__<n>.json`,
+`doc__<Kind>__<name>.json`), with its former field names (`lemmas`, `lemmaTab`).
 
 Usage: python3 scripts/fetch-gamedata.py [base URL] [target directory]
 """
 import json, os, sys, urllib.parse, urllib.request
 
-base = sys.argv[1] if len(sys.argv) > 1 else 'https://adam.math.hhu.de/data/g/leanprover-community/nng4'
+base = sys.argv[1] if len(sys.argv) > 1 else 'https://adam.math.hhu.de/api/data/leanprover-community/nng4'
 target = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(__file__), '..', '..', 'nng4', '.lake', 'gamedata')
 os.makedirs(target, exist_ok=True)
 
 
+RENAME = {'theorems': 'lemmas', 'theoremTab': 'lemmaTab'}
+
+
 def get(name):
-    with urllib.request.urlopen(f'{base}/{urllib.parse.quote(name)}', timeout=60) as r:
-        data = r.read()
-    with open(os.path.join(target, name), 'wb') as f:
-        f.write(data)
-    return json.loads(data)
+    """`name` is the file name; the API path is derived from it."""
+    stem = name.removesuffix('.json')
+    if stem.startswith('level__'):
+        _, world, level = stem.split('__')
+        path = f'level/{world}/{level}'
+    elif stem.startswith('doc__'):
+        _, kind, item = stem.split('__', 2)
+        path = f'doc/{kind.lower()}/{urllib.parse.quote(item)}'
+    else:
+        path = stem
+    with urllib.request.urlopen(f'{base}/{path}', timeout=60) as r:
+        data = json.loads(r.read())
+    if isinstance(data, dict):
+        data = {RENAME.get(k, k): v for k, v in data.items()}
+    with open(os.path.join(target, name), 'w') as f:
+        json.dump(data, f, ensure_ascii=False)
+    return data
 
 
 game = get('game.json')

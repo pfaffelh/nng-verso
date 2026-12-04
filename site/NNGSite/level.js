@@ -1,13 +1,9 @@
-// Client for the lean4game relay, embedded into Verso pages by `Block.nngLevel`.
+// Client for a leangame server (lean4game), embedded into Verso pages by `Block.nngLevel`.
 //
-// Each `.nng-level` element is one playable level. The page keeps one WebSocket connection to the
-// relay; since the relay maps every document to the same file on the server, only one level is
-// open on the server at a time. Activating another level closes the previous document.
-//
-// Protocol (see lean4game `relay/src/serverProcess.ts`): plain LSP JSON-RPC, one message per
-// WebSocket frame. The document URI `file:///<World>/<Level>.lean` tells the relay which level to
-// load; the document text is just the player's tactic proof. Goals, hints and diagnostics come
-// from the RPC method `Game.getProofState`.
+// Each `.nng-level` element is one playable level. The page talks to the server's REST API
+// (lean4game `doc/server/api.md`): it starts one Lean instance for the page and sends each version
+// of the proof to `/api/lean/instances/<id>/check`, one tactic per line, with the world and the
+// level; the answer has the goals, hints and messages after each tactic.
 //
 // For beginners, the page also offers: a palette that inserts tactics and theorems, clickable
 // hypothesis names, highlighting of what the current line changed, explanations of common error
@@ -39,110 +35,116 @@
     return r.json()
   }
 
-  // ---------------------------------------------------------------- connection
+  // ---------------------------------------------------------------- the game server
 
-  class Connection {
-    constructor(url) {
-      this.url = url
-      this.nextId = 0
-      this.pending = new Map()
-      this.ready = this.open()
+  // leangame's REST API (`doc/server/api.md` of leanprover-community/lean4game). The page starts one
+  // Lean instance on the server with its first check and uses it for all levels on the page. Every
+  // instance is a Lean process on the server, so the page keeps it only while it is needed: a
+  // keepalive once a minute while the page is visible and the player active (the server stops an
+  // instance after 5 minutes without one), and an explicit stop when the page is left. A check
+  // answered with 404 (the instance is gone) starts a new one.
+  //
+  // `data-server` (set at render time via `NNG_SERVER`): the server, e.g. `https://adam.math.hhu.de`
+  // or a proxy of it; empty for the page's own host. `data-game`: the game, `owner/repo`.
+  // (read when first needed: this script may run before the page's body is there)
+  const server = () => {
+    const r = document.querySelector('.nng-level')
+    return { base: (r?.dataset.server ?? '').replace(/\/$/, ''), game: r?.dataset.game || 'leanprover-community/nng4' }
+  }
+  const api = path => `${server().base}/api${path}`
+  class HttpError extends Error {
+    constructor(status, text) { super(`${status}${text ? ': ' + text : ''}`); this.status = status }
+  }
+  async function postJson(path, body) {
+    const r = await fetch(api(path), body === undefined ? { method: 'POST' } :
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    if (!r.ok) {
+      let text = ''
+      try { text = (await r.json()).error ?? '' } catch {}
+      throw new HttpError(r.status, text)
     }
+    return r.json()
+  }
 
-    open() {
-      return new Promise((resolve, reject) => {
-        const ws = new WebSocket(this.url)
-        this.ws = ws
-        ws.onmessage = ev => this.receive(JSON.parse(ev.data))
-        ws.onerror = () => reject(new Error(`Cannot connect to ${this.url}`))
-        ws.onclose = () => {
-          for (const p of this.pending.values()) p.reject(new Error('Connection closed'))
-          this.pending.clear()
-          this.closed = true
-          // closed by the server (or the network): the level must be opened again on the next move
-          if (connection === this) disconnect()
-        }
-        ws.onopen = async () => {
-          try {
-            await this.request('initialize', {
-              processId: null, rootUri: null, capabilities: {},
-              // An empty inventory means: exactly what the level data marks as unlocked.
-              initializationOptions: { difficulty: 1, inventory: [] },
-            })
-            this.notify('initialized', {})
-            resolve()
-          } catch (e) { reject(e) }
-        }
-      })
-    }
+  const KEEPALIVE_MS = 60 * 1000, IDLE_MS = 25 * 60 * 1000
+  let instance = null      // the promise of the instance's id
+  let instanceId = null    // its id, once it has started
+  let lastActivity = Date.now()
 
-    send(msg) { this.ws.send(JSON.stringify({ jsonrpc: '2.0', ...msg })) }
-    notify(method, params) { this.send({ method, params }) }
+  function getInstance() {
+    if (instance) return instance
+    const p = postJson(`/lean/start/${server().game}`).then(r => {
+      if (instance === p) instanceId = r.id
+      else stopById(r.id)  // (the page was left while it started)
+      return r.id
+    })
+    instance = p
+    p.catch(() => { if (instance === p) instance = null })
+    return p
+  }
+  function forgetInstance(id) {
+    if (instanceId !== id) return
+    instance = null
+    instanceId = null
+  }
+  function stopById(id) {
+    const url = api(`/lean/instances/${id}/stop`)
+    // `sendBeacon` also gets through while the page is unloaded
+    if (!navigator.sendBeacon(url)) fetch(url, { method: 'POST', keepalive: true }).catch(() => {})
+  }
+  function stopInstance() {
+    const id = instanceId
+    instance = null
+    instanceId = null
+    if (id) stopById(id)
+  }
+  function keepalive() {
+    const id = instanceId
+    if (!id || document.visibilityState !== 'visible' || Date.now() - lastActivity > IDLE_MS) return
+    postJson(`/lean/instances/${id}/keepalive`).catch(e => { if (e.status === 404) forgetInstance(id) })
+  }
 
-    request(method, params) {
-      const id = this.nextId++
-      this.send({ id, method, params })
-      return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }))
-    }
-
-    receive(msg) {
-      if (msg.id !== undefined && !msg.method) {
-        const p = this.pending.get(msg.id)
-        if (!p) return
-        this.pending.delete(msg.id)
-        msg.error ? p.reject(msg.error) : p.resolve(msg.result)
-      } else if (msg.id !== undefined) {
-        // Requests from the server (e.g. capability registration) need an answer.
-        this.send({ id: msg.id, result: null })
+  // A proof check; if the instance is gone, once more with a new one.
+  async function checkProof(input) {
+    for (let attempt = 0; ; attempt++) {
+      const id = await getInstance()
+      try {
+        return await postJson(`/lean/instances/${id}/check`, input)
+      } catch (e) {
+        if (e.status !== 404 || attempt > 0) throw e
+        forgetInstance(id)
       }
     }
   }
 
-  let connection = null
+  // The answer of the server in the form the rest of this file knows (lean4game's former
+  // `Game.getProofState`): `lineOf(i)` is the line of the editor of the i-th tactic.
+  function fromApi(r, lineOf) {
+    const goal = g => ({
+      goal: {
+        userName: g.userName, goalPrefix: '⊢ ', type: { text: g.type },
+        hyps: g.hyps.map(h => ({ names: h.names, type: { text: h.type }, isAssumption: h.isAssumption })),
+      },
+      hints: g.hints,
+    })
+    const diag = d => {
+      const line = lineOf(d.line)
+      return { severity: d.severity, message: d.message,
+        range: { start: { line, character: d.character }, end: { line, character: d.character } } }
+    }
+    return {
+      completed: r.completed, diagnostics: [],
+      steps: r.steps.map((s, i) => ({ line: i === 0 ? 0 : lineOf(i - 1) + 1, goals: s.goals.map(goal), diags: s.diagnostics.map(diag) })),
+    }
+  }
+
   let activeLevel = null
 
-  async function getConnection() {
-    if (!connection || connection.closed) connection = new Connection(relayUrl())
-    await connection.ready
-    return connection
-  }
-
-  // Every connection costs a Lean process on the game server, so the page gives it back as soon
-  // as it is not needed: when the page is left, after a while in the background, and when the
-  // player has done nothing for a while. The level is then paused; clicking into the editor or
-  // typing connects again and opens the level anew.
-  const HIDDEN_MS = 2 * 60 * 1000, IDLE_MS = 15 * 60 * 1000
-  let hiddenTimer = null, idleTimer = null
-
-  function disconnect() {
-    clearTimeout(hiddenTimer); clearTimeout(idleTimer)
-    const level = activeLevel
-    activeLevel = null
-    if (level) {
-      clearInterval(level.keepAlive)
-      level.opened = false
-      if (!level.root.classList.contains('nng-completed'))
-        level.setStatus('Paused – click into the editor to continue.')
-    }
-    if (connection && !connection.closed) {
-      connection.closed = true
-      try { connection.ws.close() } catch {}
-    }
-    connection = null
-  }
-
-  function stillHere() {
-    clearTimeout(idleTimer)
-    if (connection && !connection.closed) idleTimer = setTimeout(disconnect, IDLE_MS)
-  }
-
   if (!BACKEND) {
-    window.addEventListener('pagehide', disconnect)
-    document.addEventListener('visibilitychange', () => {
-      clearTimeout(hiddenTimer)
-      if (document.visibilityState === 'hidden') hiddenTimer = setTimeout(disconnect, HIDDEN_MS)
-    })
-    for (const ev of ['keydown', 'pointerdown']) document.addEventListener(ev, stillHere, { capture: true, passive: true })
+    setInterval(keepalive, KEEPALIVE_MS)
+    for (const ev of ['keydown', 'pointerdown']) document.addEventListener(ev, () => { lastActivity = Date.now() }, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', keepalive)  // (back after a while: at once)
+    window.addEventListener('pagehide', stopInstance)
   }
 
   // ---------------------------------------------------------------- translations
@@ -702,34 +704,10 @@
           return this.setStatus(`No connection to the REPL backend (${e.message ?? e}).`, 'nng-error')
         }
       }
-      this.setStatus('Connecting to Lean …', 'nng-busy')
-      try {
-        const conn = await getConnection()
-        if (previous && previous.opened) {
-          conn.notify('textDocument/didClose', { textDocument: { uri: previous.uri } })
-          previous.opened = false
-          if (!previous.root.classList.contains('nng-completed'))
-            previous.setStatus('Paused – click into the editor to continue.')
-        }
-        this.version = 1
-        this.sentText = this.editor.value
-        conn.notify('textDocument/didOpen', {
-          textDocument: { uri: this.uri, languageId: 'lean4', version: this.version, text: this.sentText },
-        })
-        this.opened = true
-        const { sessionId } = await conn.request('$/lean/rpc/connect', { uri: this.uri })
-        this.sessionId = sessionId
-        clearInterval(this.keepAlive)
-        this.keepAlive = setInterval(() => {
-          if (this.opened && !conn.closed)
-            conn.notify('$/lean/rpc/keepAlive', { uri: this.uri, sessionId })
-        }, 10000)
-        stillHere()
-        await this.check()
-      } catch (e) {
-        activeLevel = null
-        this.setStatus(`No connection to the Lean server (${e.message ?? e}).`, 'nng-error')
-      }
+      if (previous && !previous.root.classList.contains('nng-completed'))
+        previous.setStatus('')
+      this.opened = true
+      return this.check()
     }
 
     // Why a line of the proof breaks the rules of the level (its tactics and theorems), or null.
@@ -749,25 +727,13 @@
 
     async sendChange() {
       if (activeLevel !== this || !this.opened) return this.activate()
-      if (BACKEND) { this.version += 1; return this.check() }
-      const conn = await getConnection()
-      // The relay prepends a header to the document on `didOpen` and shifts all line numbers,
-      // so changes must replace a range of the proof instead of the whole document.
-      const oldLines = this.sentText.split('\n')
-      const end = { line: oldLines.length - 1, character: oldLines[oldLines.length - 1].length }
-      this.sentText = this.editor.value
       this.version += 1
-      conn.notify('textDocument/didChange', {
-        textDocument: { uri: this.uri, version: this.version },
-        contentChanges: [{ range: { start: { line: 0, character: 0 }, end }, text: this.sentText }],
-      })
-      await this.check()
+      return this.check()
     }
 
     async check() {
       const version = this.version
       this.setStatus('Lean is checking …', 'nng-busy')
-      const pos = { line: 0, character: 0 }
       let state
       if (BACKEND) {
         try {
@@ -789,16 +755,28 @@
         }
         return this.received(state, version)
       }
-      const conn = await getConnection()
+      // one tactic per line, without the empty lines (the server would drop them and shift the lines)
+      const lines = this.editor.value.split('\n')
+      const bad = lines.findIndex(l => this.refuse(l))
+      const used = []
+      lines.forEach((l, i) => { if (l.trim() && (bad < 0 || i < bad)) used.push(i) })
+      const slow = setTimeout(() => { if (version === this.version) this.setStatus('Lean is starting (this takes a moment the first time) …', 'nng-busy') }, 3000)
       try {
-        state = await conn.request('$/lean/rpc/call', {
-          method: 'Game.getProofState', sessionId: this.sessionId,
-          textDocument: { uri: this.uri }, position: pos,
-          params: { textDocument: { uri: this.uri }, position: pos, worldId: this.world, levelId: this.level },
-        })
+        const r = await checkProof({ world: this.world, level: this.level, difficulty: 1, inventory: [],
+          tactics: used.map(i => lines[i]), language: this.lang })
+        state = fromApi(r, i => used[i] ?? lines.length - 1)
       } catch (e) {
-        this.setStatus(`Request failed: ${e.message ?? JSON.stringify(e)}`, 'nng-error')
+        this.setStatus(e.status === 503 ? 'The game server is busy at the moment. Please try again later.' :
+          e.status === 429 ? 'Too many requests. Please wait a moment.' :
+          `No connection to the Lean server (${e.message ?? e}).`, 'nng-error')
         return
+      } finally {
+        clearTimeout(slow)
+      }
+      if (bad >= 0 && !state.steps.some(st => st.diags.some(d => d.severity === 1))) {
+        state.steps.push({ line: bad + 1, goals: state.steps[state.steps.length - 1].goals, diags: [{ severity: 1,
+          range: { start: { line: bad, character: 0 }, end: { line: bad, character: lines[bad].length } }, message: { text: this.refuse(lines[bad]) } }] })
+        state.completed = false
       }
       this.received(state, version)
     }
@@ -990,17 +968,14 @@
       }
     }
 
-    async rpc(method, params) {
-      const conn = await getConnection()
-      const pos = { line: 0, character: 0 }
-      return conn.request('$/lean/rpc/call', {
-        method, sessionId: this.sessionId, textDocument: { uri: this.uri }, position: pos, params,
-      })
+    // (The server's former RPC methods, e.g. rewrite suggestions, are not part of its REST API.)
+    async rpc(method) {
+      throw new Error(`${method} is not available`)
     }
 
     // The goals at the end of line `line`, from the server (with subterm positions), or null.
     async fetchGoalsAt(line) {
-      if (BACKEND) return  // (the REPL gives goals as text only)
+      return  // (neither the REPL nor the REST API give the goals at a position)
       const text = this.editor.value.split('\n')[line] ?? ''
       const key = `${this.version}:${line}`
       if (this.goalsAt?.key === key) return

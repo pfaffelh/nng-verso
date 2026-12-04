@@ -8,7 +8,7 @@ The directive `:::level "World" n` embeds level `n` of world `World` of a lean4g
 time it reads the level data that `MakeGame` wrote to `.lake/gamedata` of the game, converts the
 Markdown texts (introduction, statement description, documentation of new tactics, conclusion) to
 Verso blocks and adds an editor. In the browser, `level.js` connects the editor to the lean4game
-relay, which runs the game's Lean server.
+server (leangame), which runs the game.
 -/
 
 open Lean Elab
@@ -59,9 +59,11 @@ block_extension Block.nngLevel (world : String) (level : Nat) where
   toHtml := some fun _ goB _ data content => do
     let world := (data.getObjValAs? String "world").toOption.getD ""
     let level := (data.getObjValAs? Nat "level").toOption.getD 0
-    -- The relay's WebSocket URL is read when rendering, e.g.
-    -- `NNG_RELAY_URL=/websocket/g/verso/nng4 lake exe nng-site`; a path means the page's own host.
-    let relay := (← IO.getEnv "NNG_RELAY_URL").map (fun url => #[("data-relay", url)]) |>.getD #[]
+    -- The game server (leangame's REST API) and the game are read when rendering, e.g.
+    -- `NNG_SERVER=https://adam.math.hhu.de NNG_GAME=leanprover-community/nng4 lake exe nng-site`;
+    -- without `NNG_SERVER`, the page's own host.
+    let relay := (← IO.getEnv "NNG_SERVER").map (fun url => #[("data-server", url)]) |>.getD #[]
+    let relay := relay ++ ((← IO.getEnv "NNG_GAME").map (fun g => #[("data-game", g)]) |>.getD #[])
     pure <| .tag "div" (#[("class", "nng-level"), ("data-world", world), ("data-level", toString level),
         ("data-lang", language)] ++ relay)
       (← content.mapM goB)
