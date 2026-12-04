@@ -237,7 +237,10 @@ class Session:
         if key not in self.cache:
             r = self.worker.ask({'tactic': tactic, 'proofState': state})
             if 'message' in r and 'proofState' not in r:
-                self.cache[key] = {'error': {'kind': 'lean', 'message': r['message'].removeprefix('Lean error:\n')}}
+                msg = r['message'].removeprefix('Lean error:\n')
+                if 'abortTactic' in msg and '<;>' in tactic:
+                    msg = self.why_aborted(state, tactic) or msg
+                self.cache[key] = {'error': {'kind': 'lean', 'message': msg}}
             elif errors_of(r):
                 self.cache[key] = {'error': {'kind': 'lean', 'message': '\n'.join(errors_of(r))}}
             else:
@@ -247,6 +250,27 @@ class Session:
                                              'solved': r.get('proofStatus') == 'Completed',
                                              'infos': [m['data'] for m in r.get('messages', []) if m.get('severity') == 'info']}}
         return self.cache[key]
+
+    def why_aborted(self, state, tactic):
+        """Lean's own message for `a <;> b` that failed on one of the goals. The REPL then says only
+        `internal exception abortTactic` (`all_goals` logged the error and aborted, and the REPL drops
+        what was logged), so: `a`, then `b` on each of its goals, until `b` fails on one."""
+        a, b = (x.strip() for x in tactic.rsplit('<;>', 1))
+        if not a or not b:
+            return None
+        r = self.step(state, a)
+        if 'error' in r:
+            return r['error']['message']
+        st = r['state']['id']
+        for i in range(len(r['state']['goals'])):
+            # (the goal i of `a` in front, and `b` on it)
+            g = self.step(st, f'rotate_left {i}') if i else r
+            if 'error' in g:
+                return None
+            e = self.step(g['state']['id'], b)
+            if 'error' in e:
+                return e['error']['message']
+        return None
 
     def hovers(self, state, tactic='game_hovers'):
         """The goals of a state with what hovering over their parts shows (the tactic `game_hovers` of
