@@ -1,0 +1,559 @@
+{
+ "Tutorial": {
+  "1": [
+   "rfl"
+  ],
+  "2": [
+   "rw [h]",
+   "rfl"
+  ],
+  "3": [
+   "rw [two_eq_succ_one]",
+   "rw [one_eq_succ_zero]",
+   "rfl"
+  ],
+  "4": [
+   "rw [← one_eq_succ_zero]",
+   "rw [← two_eq_succ_one]",
+   "rfl"
+  ],
+  "5": [
+   "rw [add_zero]",
+   "rw [add_zero]",
+   "rfl"
+  ],
+  "6": [
+   "rw [add_zero c]",
+   "rw [add_zero]",
+   "rfl"
+  ],
+  "7": [
+   "rw [one_eq_succ_zero]",
+   "rw [add_succ]",
+   "rw [add_zero]",
+   "rfl"
+  ],
+  "8": [
+   "nth_rewrite 2 [two_eq_succ_one]",
+   "rw [add_succ]",
+   "rw [one_eq_succ_zero]",
+   "rw [add_succ]",
+   "rw [add_zero]",
+   "rw [four_eq_succ_three]",
+   "rw [three_eq_succ_two]",
+   "rfl"
+  ]
+ },
+ "Power": {
+  "1": [
+   "rw [pow_zero]",
+   "rfl"
+  ],
+  "2": [
+   "rw [pow_succ]",
+   "rw [mul_zero]",
+   "rfl"
+  ],
+  "3": [
+   "rw [one_eq_succ_zero]",
+   "rw [pow_succ]",
+   "rw [pow_zero]",
+   "rw [one_mul]",
+   "rfl"
+  ],
+  "4": [
+   "induction m with t ht",
+   "rw [pow_zero]",
+   "rfl",
+   "rw [pow_succ]",
+   "rw [ht]",
+   "rw [mul_one]",
+   "rfl"
+  ],
+  "5": [
+   "rw [two_eq_succ_one]",
+   "rw [pow_succ]",
+   "rw [pow_one]",
+   "rfl"
+  ],
+  "6": [
+   "induction n with t ht",
+   "rw [add_zero, pow_zero, mul_one]",
+   "rfl",
+   "rw [add_succ, pow_succ, pow_succ, ht, mul_assoc]",
+   "rfl"
+  ],
+  "7": [
+   "induction n with t Ht",
+   "rw [pow_zero, pow_zero, pow_zero, mul_one]",
+   "rfl",
+   "rw [pow_succ, pow_succ, pow_succ, Ht]",
+   "repeat rw [mul_assoc]",
+   "rw [mul_comm a (_ * b), mul_assoc, mul_comm b a]",
+   "rfl"
+  ],
+  "8": [
+   "induction n with t Ht",
+   "rw [mul_zero, pow_zero, pow_zero]",
+   "rfl",
+   "rw [pow_succ, Ht, mul_succ, pow_add]",
+   "rfl"
+  ],
+  "9": [
+   "rw [pow_two, pow_two, pow_two]",
+   "rw [add_right_comm]",
+   "rw [mul_add, add_mul, add_mul]",
+   "rw [two_mul, add_mul]",
+   "rw [mul_comm b a]",
+   "rw [← add_assoc, ← add_assoc]",
+   "rfl"
+  ],
+  "10": [
+   "xyzzy"
+  ]
+ },
+ "Multiplication": {
+  "1": [
+   "rw [one_eq_succ_zero]",
+   "rw [mul_succ]",
+   "rw [mul_zero]",
+   "rw [zero_add]",
+   "rfl"
+  ],
+  "2": [
+   "induction m with d hd",
+   "rw [mul_zero]",
+   "rfl",
+   "rw [mul_succ]",
+   "rw [hd]",
+   "rw [add_zero]",
+   "rfl"
+  ],
+  "3": [
+   "induction b with d hd",
+   "rw [mul_zero]",
+   "rw [mul_zero]",
+   "rw [add_zero]",
+   "rfl",
+   "rw [mul_succ]",
+   "rw [mul_succ]",
+   "rw [hd]",
+   "rw [add_succ]",
+   "rw [add_succ]",
+   "rw [add_right_comm]",
+   "rfl"
+  ],
+  "4": [
+   "induction b with d hd",
+   "rw [zero_mul]",
+   "rw [mul_zero]",
+   "rfl",
+   "rw [succ_mul]",
+   "rw [← hd]",
+   "rw [mul_succ]",
+   "rfl"
+  ],
+  "5": [
+   "rw [mul_comm, mul_one]",
+   "rfl"
+  ],
+  "6": [
+   "rw [two_eq_succ_one, succ_mul, one_mul]",
+   "rfl"
+  ],
+  "7": [
+   "induction c with d hd",
+   "rw [add_zero, mul_zero, add_zero]",
+   "rfl",
+   "rw [add_succ, mul_succ, hd, mul_succ, add_assoc]",
+   "rfl"
+  ],
+  "8": [
+   "rw [mul_comm, mul_add]",
+   "repeat rw [mul_comm c]",
+   "rfl"
+  ],
+  "9": [
+   "induction c with d hd",
+   "rw [mul_zero, mul_zero, mul_zero]",
+   "rfl",
+   "rw [mul_succ]",
+   "rw [mul_succ]",
+   "rw [hd]",
+   "rw [mul_add]",
+   "rfl"
+  ]
+ },
+ "LessOrEqual": {
+  "1": [
+   "use 0",
+   "rw [add_zero]",
+   "rfl"
+  ],
+  "2": [
+   "use x",
+   "rw [zero_add]",
+   "rfl"
+  ],
+  "3": [
+   "use 1",
+   "rw [succ_eq_add_one]",
+   "rfl"
+  ],
+  "4": [
+   "cases hxy with a ha",
+   "cases hyz with b hb",
+   "use a + b",
+   "rw [hb, ha]",
+   "exact add_assoc x a b"
+  ],
+  "5": [
+   "cases hx with y hy",
+   "symm at hy",
+   "apply add_right_eq_zero at hy",
+   "exact hy"
+  ],
+  "6": [
+   "cases hxy with a ha",
+   "cases hyx with b hb",
+   "rw [ha]",
+   "rw [ha, add_assoc] at hb",
+   "symm at hb",
+   "apply add_right_eq_self at hb",
+   "apply add_right_eq_zero at hb",
+   "rw [hb, add_zero]",
+   "rfl"
+  ],
+  "7": [
+   "cases h with hx hy",
+   "right",
+   "exact hx",
+   "left",
+   "exact hy"
+  ],
+  "8": [
+   "induction y with d hd",
+   "right",
+   "exact zero_le x",
+   "cases hd with h1 h2",
+   "left",
+   "cases h1 with e h1",
+   "rw [h1]",
+   "use e + 1",
+   "rw [succ_eq_add_one, add_assoc]",
+   "rfl",
+   "cases h2 with e he",
+   "cases e with a",
+   "rw [he]",
+   "left",
+   "rw [add_zero]",
+   "use 1",
+   "exact succ_eq_add_one d",
+   "right",
+   "use a",
+   "rw [add_succ] at he",
+   "rw [succ_add]",
+   "exact he"
+  ],
+  "9": [
+   "cases hx with d hd",
+   "use d",
+   "rw [succ_add] at hd",
+   "apply succ_inj at hd",
+   "exact hd"
+  ],
+  "10": [
+   "cases x with y",
+   "left",
+   "rfl",
+   "rw [one_eq_succ_zero] at hx ⊢",
+   "apply le_of_succ_le_succ at hx",
+   "apply le_zero at hx",
+   "rw [hx]",
+   "right",
+   "rfl"
+  ],
+  "11": [
+   "cases x with y",
+   "left",
+   "rfl",
+   "cases y with z",
+   "right",
+   "left",
+   "rw [one_eq_succ_zero]",
+   "rfl",
+   "rw [two_eq_succ_one, one_eq_succ_zero] at hx ⊢",
+   "apply le_of_succ_le_succ at hx",
+   "apply le_of_succ_le_succ at hx",
+   "apply le_zero at hx",
+   "rw [hx]",
+   "right",
+   "right",
+   "rfl"
+  ]
+ },
+ "Implication": {
+  "1": [
+   "exact h1"
+  ],
+  "2": [
+   "rw [zero_add] at h",
+   "rw [zero_add] at h",
+   "exact h"
+  ],
+  "3": [
+   "apply h2 at h1",
+   "exact h1"
+  ],
+  "4": [
+   "rw [four_eq_succ_three] at h",
+   "rw [←succ_eq_add_one] at h",
+   "apply succ_inj at h",
+   "exact h"
+  ],
+  "5": [
+   "apply succ_inj",
+   "rw [succ_eq_add_one]",
+   "rw [← four_eq_succ_three]",
+   "exact h"
+  ],
+  "6": [
+   "intro h",
+   "exact h"
+  ],
+  "7": [
+   "intro h",
+   "repeat rw [← succ_eq_add_one] at h",
+   "apply succ_inj at h",
+   "exact h"
+  ],
+  "8": [
+   "apply h2 at h1",
+   "exact h1"
+  ],
+  "9": [
+   "intro h",
+   "rw [one_eq_succ_zero] at h  -- **TODO** this line is not needed :-/",
+   "apply zero_ne_succ at h -- **TODO** cripple `apply`.",
+   "exact h"
+  ],
+  "10": [
+   "symm",
+   "exact zero_ne_one"
+  ],
+  "11": [
+   "intro h",
+   "rw [add_succ, add_succ, add_zero] at h",
+   "repeat apply succ_inj at h",
+   "apply zero_ne_succ at h",
+   "exact h"
+  ]
+ },
+ "Algorithm": {
+  "1": [
+   "rw [← add_assoc]",
+   "rw [add_comm a b]",
+   "rw [add_assoc]",
+   "rfl"
+  ],
+  "2": [
+   "repeat rw [add_assoc]",
+   "rw [add_left_comm b c]",
+   "rw [add_comm b d]",
+   "rfl"
+  ],
+  "3": [
+   "simp [add_left_comm, add_comm]"
+  ],
+  "4": [
+   "simp_add"
+  ],
+  "5": [
+   "rw [← pred_succ a]",
+   "rw [h]",
+   "rw [pred_succ]",
+   "rfl"
+  ],
+  "6": [
+   "intro h",
+   "rw [← is_zero_succ a]",
+   "rw [h]",
+   "rw [is_zero_zero]",
+   "trivial"
+  ],
+  "7": [
+   "contrapose h",
+   "apply succ_inj at h",
+   "exact h"
+  ],
+  "8": [
+   "decide"
+  ],
+  "9": [
+   "decide"
+  ]
+ },
+ "AdvMultiplication": {
+  "1": [
+   "cases h with d hd",
+   "use d * t",
+   "rw [hd, add_mul]",
+   "rfl"
+  ],
+  "2": [
+   "intro hb",
+   "apply h",
+   "rw [hb, mul_zero]",
+   "rfl"
+  ],
+  "3": [
+   "cases a with d",
+   "tauto",
+   "use d",
+   "rfl"
+  ],
+  "4": [
+   "apply eq_succ_of_ne_zero at ha",
+   "cases ha with n hn",
+   "use n",
+   "rw [hn, succ_eq_add_one, add_comm]",
+   "rfl"
+  ],
+  "5": [
+   "apply mul_left_ne_zero at h",
+   "apply one_le_of_ne_zero at h",
+   "apply mul_le_mul_right 1 b a at h",
+   "rw [one_mul, mul_comm] at h",
+   "exact h"
+  ],
+  "6": [
+   "have h2 : x * y ≠ 0",
+   "rw [h]",
+   "exact one_ne_zero",
+   "apply le_mul_right at h2",
+   "rw [h] at h2",
+   "apply le_one at h2",
+   "cases h2 with h0 h1",
+   "rw [h0, zero_mul] at h",
+   "tauto",
+   "exact h1"
+  ],
+  "7": [
+   "apply eq_succ_of_ne_zero at ha",
+   "apply eq_succ_of_ne_zero at hb",
+   "cases ha with c hc",
+   "cases hb with d hd",
+   "rw [hc, hd]",
+   "rw [mul_succ, add_succ]",
+   "symm",
+   "apply zero_ne_succ"
+  ],
+  "8": [
+   "have h2 := mul_ne_zero a b",
+   "tauto"
+  ],
+  "9": [
+   "induction b with d hd generalizing c",
+   "rw [mul_zero] at h",
+   "symm at h",
+   "apply mul_eq_zero at h",
+   "cases h with h1 h2",
+   "tauto",
+   "rw [h2]",
+   "rfl",
+   "cases c with e",
+   "rw [mul_succ, mul_zero] at h",
+   "apply add_left_eq_zero at h",
+   "tauto",
+   "rw [mul_succ, mul_succ] at h",
+   "apply add_right_cancel at h",
+   "apply hd at h",
+   "rw [h]",
+   "rfl"
+  ],
+  "10": [
+   "nth_rewrite 2 [← mul_one a] at h",
+   "exact mul_left_cancel a b 1 ha h"
+  ]
+ },
+ "AdvAddition": {
+  "1": [
+   "induction n with d hd",
+   "intro h",
+   "repeat rw [add_zero] at h",
+   "exact h",
+   "intro h",
+   "repeat rw [add_succ] at h",
+   "apply succ_inj at h",
+   "apply hd at h",
+   "exact h"
+  ],
+  "2": [
+   "repeat rw [add_comm n]",
+   "intro h",
+   "apply add_right_cancel at h",
+   "exact h"
+  ],
+  "3": [
+   "intro h",
+   "nth_rewrite 2 [← zero_add y] at h",
+   "apply add_right_cancel at h",
+   "exact h"
+  ],
+  "4": [
+   "rw [add_comm]",
+   "exact add_left_eq_self y x"
+  ],
+  "5": [
+   "cases b with d",
+   "intro h",
+   "rw [add_zero] at h",
+   "exact h",
+   "intro h",
+   "rw [add_succ] at h",
+   "apply succ_ne_zero at h",
+   "cases h"
+  ],
+  "6": [
+   "rw [add_comm]",
+   "exact add_right_eq_zero b a"
+  ]
+ },
+ "Addition": {
+  "1": [
+   "induction n with d hd",
+   "rw [add_zero]",
+   "rfl",
+   "rw [add_succ]",
+   "rw [hd]",
+   "rfl"
+  ],
+  "2": [
+   "induction b with d hd",
+   "rw [add_zero]",
+   "rw [add_zero]",
+   "rfl",
+   "rw [add_succ, add_succ, hd]",
+   "rfl"
+  ],
+  "3": [
+   "induction b with d hd",
+   "rw [add_zero, zero_add]",
+   "rfl",
+   "rw [add_succ, succ_add, hd]",
+   "rfl"
+  ],
+  "4": [
+   "induction c with d hd",
+   "rw [add_zero, add_zero]",
+   "rfl",
+   "rw [add_succ, add_succ, hd, add_succ]",
+   "rfl"
+  ],
+  "5": [
+   "rw [add_assoc]",
+   "rw [add_comm b, add_assoc]",
+   "rfl"
+  ]
+ }
+}

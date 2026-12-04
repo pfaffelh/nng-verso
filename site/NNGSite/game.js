@@ -38,6 +38,7 @@
     '▶ Start': '▶ Start', '▶ Continue': '▶ Weiterspielen', 'Continue: {w}': 'Weiter: {w}',
     'No variable in this goal for induction.': 'In diesem Ziel gibt es keine natürliche Zahl für eine Induktion.',
     'Which?': 'Welche?', 'Show statements': 'Aussagen zeigen', 'Hide statements': 'Aussagen verbergen',
+    'Hint': 'Hinweis', 'More help': 'Mehr Hilfe',
     'The proof needs Lean, which cannot be reached here.': 'Der Beweis braucht Lean, das hier nicht erreichbar ist.',
   }
   const DE_TITLES = { 'Natural Number Game': 'Spiel der natürlichen Zahlen', 'Table of Contents': 'Inhalt', 'Contents': 'Inhalt' }
@@ -140,6 +141,21 @@
   addEventListener('resize', () => document.querySelectorAll('.pg-proof-input textarea').forEach(i => { i.style.height = 'auto'; i.style.height = `${i.scrollHeight + i.offsetHeight - i.clientHeight}px` }))
   // a small Markdown for the texts of items: `code` and $math$
   const mdNodes = text => String(text ?? '').split(/(`[^`]*`|\$[^$]*\$)/).map((p, k) => k % 2 ? el('code', '', p.slice(1, -1)) : document.createTextNode(p))
+  // a text with paragraphs (an empty line between), `code` and $math$
+  const mdBlock = text => String(text ?? '').split(/\n\s*\n/).map(p => { const e = el('p'); e.append(...mdNodes(p.replace(/\n/g, ' '))); return e })
+
+  // The hints of nng4 (`Hint` in its levels) come from Lean in English, with the player's names; the
+  // German text from nng4's translations (`nng-i18n.json`, see Level.lean), looked up as lean4game
+  // does: code spans and math are replaced by placeholders `§n`, and `«{x}»` by the player's names.
+  let catalogue = {}
+  const loadCatalogue = () => LANG === 'de' ? fetch(new URL('-verso-data/nng-i18n.json', document.baseURI)).then(r => r.ok ? r.json() : {}).then(c => { catalogue = c }).catch(() => {}) : Promise.resolve()
+  function translate(text) {
+    const blocks = []
+    const key = text.replace(/((?<!\\)(`+|\${1,2})([\s\S]*?)\2)/g, m => { blocks.push(m); return `§${blocks.length - 1}` })
+    const t = [key.replace(/\\/g, '\\\\'), key, text].map(k => catalogue[k]).find(x => x)
+    return t ? t.replace(/(?<!\\)§(\d+)/g, (_, n) => blocks[Number(n)] ?? n) : text
+  }
+  const hintText = h => !h.rawText ? h.text : translate(h.rawText).replace(/«\{(.*?)\}»/g, (_, v) => h.varNames?.find(x => x[0] === v)?.[1] ?? v)
 
   // (from the probability game: Lean's abbreviations, the box of an item on hover, the hovers of the goals, the tips)
   const ABBREV = { l: '←', leftarrow: '←', '<-': '←', r: '→', to: '→', '->': '→', rightarrow: '→', and: '∧', or: '∨', not: '¬', neg: '¬',
@@ -444,21 +460,24 @@
         if (r.error) { this.error = r.error.message; this.goals = null }
         else { this.session = r.session; this.goals = r.state.goals.map(cleanGoal); await this.check(this.lines, true) }
       } catch (e) { this.error = tr('Lean cannot be reached: {e}', { e: String(e) }) }
-      this.busy = false; this.render()
+      this.busy = false; this.render(); this.onHints?.()
     }
     // Lean on the proof `lines`: on success they become the proof, else the error is shown
     async check(lines, quiet = false) {
       const sent = lines.join('\n')
-      let r = await this.post('/check', { session: this.session, proof: sent, hovers: true })
+      const info = `game_hints "${this.world}" ${this.levelNo}`
+      let r = await this.post('/check', { session: this.session, proof: sent, hovers: true, info })
       // (Lean on the server has forgotten the proof, after a restart: start it anew and ask once more)
       if (r.error?.kind === 'session') {
         const s = await this.post('/start', { context: this.context, statement: this.leanStatement })
         if (s.error) { this.error = s.error.message; return false }
         this.session = s.session
-        r = await this.post('/check', { session: this.session, proof: sent, hovers: true })
+        r = await this.post('/check', { session: this.session, proof: sent, hovers: true, info })
       }
       if (r.error) { this.error = r.error.message; return false }
       this.hoverInfo = r.steps[r.steps.length - 1].hovers ?? null
+      // (the hints of nng4 for the goal now: those of the first goal; see hintText)
+      this.hints = r.steps[r.steps.length - 1].info?.[0] ?? []
       const bad = r.steps.flatMap(s => s.diags.filter(d => d.severity === 1).map(d => d.message.text))
       if (bad.length) {
         this.error = bad[0]
@@ -510,6 +529,7 @@
       this.busy = true; this.render()
       try { const ok = await this.check([...this.lines, line]); if (!ok) this.failed = line; this.typed = '' } catch (e) { this.error = tr('Lean cannot be reached: {e}', { e: String(e) }) }
       this.busy = false; this.render(); this.input?.focus({ preventScroll: true }); this.reveal()
+      this.onHints?.()
     }
     async back() {
       if (this.busy || !this.lines.length) return
@@ -877,6 +897,21 @@
         : its.map(it => ({ head: tr('New in this level'), nodes: [itemCard(it)], anchor: atItem(k, it.name) }))
       return [...introSteps(k), { nodes: clone(levels[k].texts('intro')) }, ...cards]
     }
+    // the hints of nng4 for the goal now, at the goal: the visible ones once each by themselves, all of
+    // them (the hidden ones too, as more help) with Tips
+    const atGoal = k => () => visible(roots[k].querySelector('.pg-goal-now')) ?? visible(roots[k].querySelector('.pg-goals .pg-goal')) ?? visible(roots[k].querySelector('.pg-goals'))
+    const hintSteps = (k, hidden) => (levels[k].done ? [] : levels[k].hints ?? []).filter(h => hidden || !h.hidden)
+      .map(h => ({ head: h.hidden ? tr('More help') : tr('Hint'), nodes: mdBlock(leanText(hintText(h))), anchor: atGoal(k), raw: h.rawText }))
+    const seenKey = k => levels[k].key + ':hints'
+    const showHints = k => {
+      if (tipsOff() || k !== current) return
+      let seen = []
+      try { seen = JSON.parse(store.get(seenKey(k)) ?? '[]') } catch {}
+      const fresh = hintSteps(k, false).filter(s => !seen.includes(s.raw))
+      if (!fresh.length) return
+      store.set(seenKey(k), JSON.stringify([...seen, ...fresh.map(s => s.raw)]))
+      tipBox(tr('Hint'), fresh)
+    }
     const tipsOff = () => store.get('nng:tips') === 'off'
     const showTip = k => {
       if (tipsOff() || store.get(levels[k].key + ':tip')) return
@@ -888,7 +923,7 @@
     const nextWorld = document.querySelector('nav.prev-next-buttons a[rel="next"]')
     undo.addEventListener('click', () => levels[current].back())
     restart.addEventListener('click', () => levels[current].restart())
-    tips.addEventListener('click', () => tipBox(tr('Tips'), levelTip(current)))
+    tips.addEventListener('click', () => tipBox(tr('Tips'), [...levelTip(current), ...hintSteps(current, true)]))
     const goNext = () => {
       if (current < levels.length - 1) show(current + 1)
       else if (nextWorld) location.href = nextWorld.getAttribute('href').replace(/#.*$/, '')
@@ -918,7 +953,7 @@
       if (n !== doneBefore) { doneBefore = n; worldMap() }
     }
     let doneBefore = -1
-    levels.forEach(l => { l.onRendered = () => { if (l === levels[current]) refresh() }; l.onNext = () => { if (levels[current] === l) goNext() } })
+    levels.forEach((l, k) => { l.onRendered = () => { if (l === levels[current]) refresh() }; l.onNext = () => { if (levels[current] === l) goNext() }; l.onHints = () => showHints(k) })
     const show = k => {
       current = Math.max(0, Math.min(levels.length - 1, k))
       roots.forEach((r, i) => { r.hidden = i !== current })
@@ -1045,7 +1080,7 @@
     applyLang()
     translatePage()
     languageSwitch()
-    stage()
+    loadCatalogue().finally(() => {}); stage()
     startButton()
     worldMap()
   }

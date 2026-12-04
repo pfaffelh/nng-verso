@@ -27,6 +27,8 @@ def gameJs : String := include_str "game.js"
 def gameCss : String := include_str "game.css"
 /-- What Lean elaborates before a statement (`namespace MyNat`, and the goals with hovers). -/
 def leanContext : String := include_str "context.lean"
+/-- The German translations of nng4, for the hints, which Lean gives in English (`game.js`). -/
+def hintCatalogue : String := include_str "../../nng4/.i18n/de/Game.json"
 
 -- Text in one language (`pg-lang-en`, `pg-lang-de`; `game.js` shows the one chosen).
 block_extension Block.lang (lang : String) where
@@ -55,12 +57,14 @@ block_extension Block.part (kind lang : String) where
     pure <| .tag "div" #[("class", s!"pg-{kind} pg-lang pg-lang-{lang}"), ("lang", lang)] (← content.mapM goB)
   toTeX := none
 
--- A level: its texts, and in its attributes what `game.js` needs to play it.
+-- A level: its texts, and in its attributes what `game.js` needs to play it (and the translations
+-- of the hints, `nng-i18n.json`).
 block_extension Block.nngLevel (world : String) (level : Nat) (attrs : String) where
   data := Json.mkObj [("world", world), ("level", level), ("attrs", attrs)]
   traverse _ _ _ := pure none
   extraJs := {JS.mk gameJs}
   extraCss := {CSS.mk gameCss}
+  extraDataFiles := {{ filename := "nng-i18n.json", contents := hintCatalogue.toUTF8 }}
   toHtml := some fun _ goB _ data content => do
     let world := (data.getObjValAs? String "world").toOption.getD ""
     let level := (data.getObjValAs? Nat "level").toOption.getD 0
