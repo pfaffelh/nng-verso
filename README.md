@@ -2,8 +2,8 @@
 
 > **The game in the style of the [probability game](https://lean.mathematik.uni-freiburg.de/main/)**, with the
 > same site and controls on two backends:
-> * <https://pfaffelh.github.io/nng-verso/>: against the Lean Game Server of the HHU (leangame, its REST
->   API), through the proxy https://lean.mathematik.uni-freiburg.de/hhu (built with `NNG_SERVER` and
+> * <https://lean.mathematik.uni-freiburg.de/nng-hhu/>: against the Lean Game Server of the HHU (leangame,
+>   its REST API), through the proxy `/hhu/` on the same host (built with `NNG_SERVER=/hhu` and
 >   `NNG_GAME`, see below);
 > * <https://lean.mathematik.uni-freiburg.de/nng-repl/>: against the Lean REPL, through the bridge of the
 >   probability game (`server/bridge.py` there, `import Game` in nng4, the context
@@ -131,28 +131,24 @@ The demo runs on a separate machine as an unprivileged user:
 * Reachable from outside via a Cloudflare quick tunnel: `cloudflared tunnel --url http://localhost:8080`.
 * Each player session needs about 1.7 GB of RAM.
 
-## GitHub Pages with the Lean Game Server of the HHU
+## The Lean Game Server of the HHU (/nng-hhu/)
 
-The site runs without a server of our own: as static pages on GitHub Pages, played against the
+The same site, built with `NNG_SERVER=/hhu NNG_GAME=leanprover-community/nng4`, plays against the
 [Lean Game Server](https://adam.math.hhu.de) of the HHU Düsseldorf (leangame, which runs
-`leanprover-community/nng4`). `.github/workflows/pages.yml` builds it:
+`leanprover-community/nng4`). `server/nng-repl.sh` of the probability game builds both sites on
+lean.mathematik.uni-freiburg.de, `/nng-repl/` and `/nng-hhu/`, so the two backends can be compared.
 
-* `site/scripts/fetch-gamedata.py` downloads the game data (game, inventory, levels, docs) from
-  the server's `/api/data/…` into `nng4/.lake/gamedata`, so nng4 and Mathlib need not be built, and
-  the texts and levels match the game the server runs. Only the `nng4` submodule is checked out,
-  for its German translations.
-* The site is rendered with `NNG_SERVER=https://lean.mathematik.uni-freiburg.de/hhu
-  NNG_GAME=leanprover-community/nng4`.
 * `game.js` uses leangame's REST API (`doc/server/api.md` in lean4game): one Lean instance per
   page (`/api/lean/start/…`), each version of the proof checked by `/api/lean/instances/<id>/check`,
   a keepalive once a minute while the page is visible and the player active, and `…/stop` when the
   page is left. Every instance is a Lean process on the server.
-* The API sends no CORS headers, so the page reaches it through a proxy on
-  lean.mathematik.uni-freiburg.de (`/hhu/`, in `server/nginx.conf` of the probability game), which
-  passes on only nng4's routes. The HHU so sees the load of our players under one address.
+* The API sends no CORS headers, so the page reaches it through a proxy on the same host (`/hhu/`,
+  in `server/nginx.conf` of the probability game), which passes on only nng4's routes. The HHU so
+  sees the load of our players under one address.
+* `site/scripts/fetch-gamedata.py` downloads the game data from the server's `/api/data/…` into
+  `nng4/.lake/gamedata`, for a build without nng4 (and Mathlib).
 
-Every push to `main` builds and publishes it (GitHub Pages, source “GitHub Actions”):
-https://pfaffelh.github.io/nng-verso/
+(Until 2026-12-04 the site was also on GitHub Pages, pfaffelh.github.io/nng-verso; it is switched off.)
 
 ## Tests
 

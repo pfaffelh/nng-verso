@@ -7,7 +7,7 @@ document, a click game on a phone, a course page with exercises. The backend is 
 What is missing is a **standard in between**: a format for levels, and a protocol for playing them.
 This note proposes one, based on what two quite different frontends needed:
 
-* **nng-verso** (this repository, <https://pfaffelh.github.io/nng-verso/>): the Natural Number Game
+* **nng-verso** (this repository, <https://lean.mathematik.uni-freiburg.de/nng-hhu/>): the Natural Number Game
   as a Verso document, played against the unchanged lean4game backend of the HHU Düsseldorf, with
   text input and a click input (tactics as buttons, theorems as a menu).
 * **The Incredible Proof Machine in Lean** (<https://pfaffelh.github.io/ipm/>): natural deduction as
