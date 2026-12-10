@@ -26,6 +26,7 @@
     '→ {n} goals': '→ {n} Ziele', '✓ goal closed, {n} left': '✓ Ziel geschlossen, noch {n}', 'Remove the proof from this line on': 'Den Beweis ab dieser Zeile entfernen',
     'goal 1 of {n}: the next line works on this one': 'Ziel 1 von {n}: die nächste Zeile arbeitet an diesem',
     'backwards (in rw)': 'rückwärts (in rw)', 'a space: what comes next is an argument': 'ein Leerzeichen: was danach kommt, ist ein Argument',
+    'at an assumption: rw [t] at h': 'an einer Annahme: rw [t] at h', 'with names: cases h with c hc': 'mit Namen: cases h with c hc',
     'Delete the last word': 'Das letzte Wort löschen', 'Clear the input': 'Die Eingabe leeren', 'Keyboard': 'Tastatur', 'No keyboard': 'Keine Tastatur',
     'Type a tactic, or tap one in the inventory.': 'Tippe eine Taktik ein, oder tippe eine im Inventar an.', 'One goal left.': 'Noch ein Ziel.', '{n} goals left.': 'Noch {n} Ziele.',
     'Lean is thinking …': 'Lean denkt nach …', 'Lean is checking …': 'Lean prüft …', 'goals accomplished 🎉': 'Beweis fertig 🎉',
@@ -673,7 +674,7 @@
     fresh(...want) { const taken = new Set(this.vars().map(v => v.name)); return want.find(n => !taken.has(n)) ?? want[0] + '₁' }
     put(text) {
       const v = this.input?.value ?? ''
-      this.choice = null
+      this.choice = null; this.caret = null
       this.input.value = this.typed = /<;>\s*$/.test(v) ? v.replace(/\s*$/, ' ') + text : text
       this.render(); this.input?.focus({ preventScroll: true })
       if (/^(rfl|decide|trivial|tauto)$/.test(text)) this.run()
@@ -688,8 +689,15 @@
     tapTactic(it) {
       const vs = this.vars(), nats = vs.filter(x => /^(ℕ|MyNat)$/.test(x.type)), hyps = vs.filter(x => !/^(ℕ|MyNat|Type|Prop)$/.test(x.type))
       switch (it.name) {
-        case 'induction': return nats.length ? this.ask(it.name, nats.map(x => ({ label: x.name, text: `induction ${x.name} with ${x.name === 'd' ? 'e' : 'd'} hd` }))) : this.nothing(tr('No variable in this goal for induction.'))
-        case 'cases': return vs.length ? this.ask(it.name, [...hyps, ...nats].map(x => ({ label: x.name, text: `cases ${x.name}` + (/^(ℕ|MyNat)$/.test(x.type) ? ` with ${this.fresh('a', 'b', 'c')}` : /∧|∨|∃/.test(x.type) ? ` with ${this.fresh('h1', 'h3')} ${this.fresh('h2', 'h4')}` : '') }))) : this.put('cases ')
+        // (induction b with d hd, and with the other numbers let free: generalizing c, also all at once;
+        // the agent who played it through with the mouse could not type generalizing)
+        case 'induction': {
+          const ns = nats.map(x => x.name), gens = o => [...o.map(y => [y]), ...(o.length > 1 ? [o] : [])]
+          return ns.length ? this.ask(it.name, ns.flatMap(x => { const base = `induction ${x} with ${x === 'd' ? 'e' : 'd'} hd`; return [{ label: x, text: base }, ...gens(ns.filter(y => y !== x)).map(g => ({ label: `${x} generalizing ${g.join(' ')}`, text: `${base} generalizing ${g.join(' ')}` }))] })) : this.nothing(tr('No variable in this goal for induction.'))
+        }
+        // (cases with names: a number (a), ∧ and ∨ (h1 h2), ≤ and ∃ (the witness and its fact, c hc): without
+        // names Lean calls them c✝, h✝, and no tap reaches them)
+        case 'cases': return vs.length ? this.ask(it.name, [...hyps, ...nats].map(x => ({ label: x.name, text: `cases ${x.name}` + (/^(ℕ|MyNat)$/.test(x.type) ? ` with ${this.fresh('a', 'b', 'c')}` : /^∃|≤/.test(x.type) ? ` with ${this.fresh('c', 'e', 'k')} ${this.fresh('hc', 'he', 'hk')}` : /∧|∨/.test(x.type) ? ` with ${this.fresh('h1', 'h3')} ${this.fresh('h2', 'h4')}` : '') }))) : this.put('cases ')
         case 'intro': return this.put(`intro ${this.fresh('h', 'h2', 'h3', 'x')}`)
         case 'have': return this.put(`have ${this.fresh('h2', 'h3', 'h4')} : `)
         case 'rw': return this.put('rw [')
@@ -706,7 +714,7 @@
     // which tactic, the player chooses (rw, apply, exact, those of the level).
     tapRule(it) {
       const v = this.input?.value ?? '', n = it.name, t = v.replace(/\s+$/, '')
-      this.choice = null
+      this.choice = null; this.caret = null
       const set = x => { this.input.value = this.typed = x; this.render(); this.input?.focus({ preventScroll: true }) }
       if (/\[[^\]]*$/.test(v)) {
         if (/[\[←]$/.test(t)) return set(t + (t.endsWith('←') ? ' ' : '') + n)
@@ -717,6 +725,13 @@
       if (/^(apply|exact|use)$/.test(t) || /:=$/.test(t)) return set(`${t} ${n}`)
       if (/\[[^\]]*\S[^\]]*\]$/.test(t)) return set(t.replace(/\s*\]$/, `, ${n}]`))
       const ways = [['rw', `rw [${n}]`], ['apply', `apply ${n}`], ['exact', `exact ${n}`]].filter(([k]) => this.allowed.has(k))
+      // (at an assumption: rw [t] at h, apply t at h, one way for each assumption that is a statement; the
+      // agent who played it through had to drag `at` letter by letter out of a text)
+      const facts = this.vars().filter(x => /^[A-Za-z]\w*'?$/.test(x.name) && /[=≠≤<∧∨¬→∃]|^(False|True)$/.test(x.type)).map(x => x.name)
+      for (const k of ['apply', 'rw']) if (this.allowed.has(k)) {
+        const j = ways.findIndex(([w]) => w === k)
+        ways.splice(j + 1, 0, ...facts.map(h => [`${k} at ${h}`, k === 'rw' ? `rw [${n}] at ${h}` : `apply ${n} at ${h}`]))
+      }
       if (ways.length > 1) { this.choice = { from: n, options: ways.map(([label, text]) => ({ label, text })) }; return this.render() }
       this.put(ways[0]?.[1] ?? `rw [${n}]`)
     }
@@ -731,10 +746,21 @@
       pop.append(x)
       return pop
     }
+    // (at the caret: the chips and ⌫ work on what is before it and keep what is after it; no caret set, or
+    // at the end: at the end)
+    atCaret() { const v = this.input?.value ?? '', c = this.caret; return c == null || c >= v.length ? [v, ''] : [v.slice(0, c), v.slice(c)] }
+    around(head, tail) {
+      const glue = tail && head && !/\s$/.test(head) && !/^[\s\]),]/.test(tail) ? ' ' : ''
+      this.input.value = this.typed = head + glue + tail; this.caret = tail ? head.length : null
+      this.render(); if (tail) this.input?.focus({ preventScroll: true })
+    }
     putTerm(t) {
-      const v = this.input?.value ?? '', r = v.replace(/\s+$/, '')
+      const [v, tail] = this.atCaret(), r = v.replace(/\s+$/, '')
       this.choice = null
-      const set = x => { this.input.value = this.typed = x; this.render() }
+      const set = x => this.around(x, tail)
+      // (at, after rw [t: the bracket closed first, rw [t] at)
+      if (t === 'at') return set((/\[[^\]]*$/.test(r) ? r.replace(/,$/, '') + ']' : r) + ' at ')
+      if (t === 'with') return set(r + ' with ')
       if (t === '←') {
         if (!r) return set('rw [← ')
         if (/\[[^\]]*$/.test(v)) return set(/[\[,]$/.test(r) ? r + (r.endsWith(',') ? ' ' : '') + '← ' : r + ', ← ')
@@ -745,10 +771,9 @@
       set(/(^|[\[(]|←)$/.test(r) ? r + (r.endsWith('←') ? ' ' : '') + t : r + ' ' + t)
     }
     erase() {
-      const v = (this.input?.value ?? '').replace(/\s+$/, '')
+      const [h, tail] = this.atCaret(), rest = h.replace(/\s+$/, '').replace(/(<;>|[\w.'₀-₉!?]+|.)$/u, '').replace(/\s+$/, '')
       this.choice = null
-      this.input.value = this.typed = v.replace(/(<;>|[\w.'₀-₉!?]+|.)$/u, '').replace(/\s+$/, v.endsWith(' ') ? ' ' : '')
-      this.render()
+      this.around(rest, !tail ? '' : rest ? tail.replace(/^\s*/, ' ') : tail.replace(/^\s+/, ''))
     }
     // the keys: the names of the goal, ←, a space, ⌫, clear, and on a touch screen ⌨ (the keyboard after all)
     keys() {
@@ -756,6 +781,13 @@
       const key = (label, title, f, cls = '') => { const b = el('button', 'pg-key' + cls, label); b.type = 'button'; b.title = title; b.setAttribute('aria-label', title); b.disabled = this.busy; b.addEventListener('click', f); box.append(b); return b }
       const names = [...new Set(this.vars().map(v => v.name).filter(n => !/^inst/.test(n) && !/✝/.test(n)))]
       for (const n of names) key(n, n, () => this.putTerm(n), ' pg-key-name')
+      // (numbers, + and *, at and with: for use 0, nth_rewrite 2, have h2 : a + 1 = …, rw [t] at h, cases h with
+      // c hc; the agent who played it through with the mouse found none of them as a key)
+      const goal = String(this.goals?.[0] ?? '')
+      const nums = [...new Set(['0', '1', ...(goal.match(/(?<![\w₀-₉.✝])\d+(?![\w₀-₉])/g) ?? [])])].sort((a, b) => a - b).slice(0, 4)
+      for (const n of [...nums, '+', '*']) key(n, n, () => this.putTerm(n), ' pg-key-name')
+      key('at', tr('at an assumption: rw [t] at h'), () => this.putTerm('at'), ' pg-key-name')
+      key('with', tr('with names: cases h with c hc'), () => this.putTerm('with'), ' pg-key-name')
       key('←', tr('backwards (in rw)'), () => this.putTerm('←'), ' pg-key-name pg-key-back')
       key('␣', tr('a space: what comes next is an argument'), () => this.putTerm(' '), ' pg-key-name')
       key('⌫', tr('Delete the last word'), () => this.erase(), ' pg-key-op')
@@ -853,6 +885,9 @@
       this.input = el('textarea'); this.input.rows = 1; this.input.spellcheck = false; this.input.autocapitalize = 'off'; this.input.autocomplete = 'off'; this.input.enterKeyHint = 'go'; this.input.setAttribute('autocorrect', 'off')
       this.input.placeholder = this.allowed.has('rw') ? tr('a tactic, e.g. rw [h]') : tr('a tactic, e.g. rfl')
       this.input.value = this.typed ?? ''
+      // (the caret where it was: the chips put their word there)
+      if (this.caret != null && this.caret < this.input.value.length) { const c = this.caret, i = this.input; i.setSelectionRange(c, c); requestAnimationFrame(() => { if (i === this.input) i.setSelectionRange(c, c) }) } else this.caret = null
+      for (const ev of ['click', 'keyup', 'select', 'input']) this.input.addEventListener(ev, () => { const i = this.input; this.caret = i.selectionStart != null && i.selectionStart < i.value.length ? i.selectionStart : null })
       if (TOUCH() && !KEYBOARD) { this.input.readOnly = true; this.input.inputMode = 'none' }
       const grow = () => { const i = this.input; if (!i.offsetParent) return; i.style.height = 'auto'; i.style.height = `${i.scrollHeight + i.offsetHeight - i.clientHeight}px` }
       this.input.addEventListener('input', () => {
@@ -930,7 +965,11 @@
       if (below) { const rest = el('div', 'pg-side-scroll'); if (!this.done) { if (later.childElementCount) rest.append(later); rest.append(this.keys()) } rest.append(inv); side.append(foot, rest) }
       else { if (!this.done) { main.append(foot); side.append(this.keys()) } side.append(inv) }
       const top = this.box.querySelector('.pg-proof-scroll')?.scrollTop
+      // (the side and the inventory stay where they were scrolled to: a new render, e.g. when the hints
+      // come, threw them back to the top, the agent who played it through)
+      const kept = ['.pg-proof-side', '.pg-side-scroll', '.pg-inventory'].map(q => [q, this.box.querySelector(q)?.scrollTop ?? 0])
       this.box.replaceChildren(main, side)
+      for (const [q, y] of kept) { const e = this.box.querySelector(q); if (e && y) e.scrollTop = y }
       const end = () => { scroll.scrollTop = this.atStart() ? 0 : scroll.scrollHeight }
       if (this.keepScroll && top) scroll.scrollTop = top; else { end(); requestAnimationFrame(end) }
       this.onRendered?.()
