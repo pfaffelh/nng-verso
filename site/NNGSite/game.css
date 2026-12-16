@@ -793,3 +793,15 @@ table.pg-truth { border-collapse: collapse; font-size: 0.95em; }
    grey ground, so that one sees at once what is Lean (the user, 2026-12-16) */
 .pg-tip-body .pg-lang pre { background: #f2f2f0; border: 1px solid #deddd8; border-radius: 8px; padding: 0.55em 0.85em; margin: 0.5em 0; }
 .pg-tip-body .pg-lang :not(pre) > code:not(.math) { background: rgba(60, 60, 50, 0.09); border-radius: 5px; padding: 0.08em 0.35em; font-size: 0.92em; }
+
+/* The die top left: back to the start page with all games (the user, 2026-12-16). */
+header .header-logo-wrapper { display: flex; align-items: center; }
+.pg-home { display: inline-flex; width: 34px; height: 34px; border-radius: 9px; transition: transform 0.15s; }
+.pg-home svg { width: 100%; height: 100%; display: block; }
+.pg-home:hover, .pg-home:focus-visible { transform: rotate(-8deg) scale(1.06); }
+.pg-home:focus-visible { outline: 3px solid #b0782a; outline-offset: 2px; }
+@media screen and (max-width: 700px) {
+  /* (Verso hides the logo place on a phone; here it shows, after the menu button) */
+  header .header-logo-wrapper { display: flex; flex-basis: auto; flex-shrink: 0; padding-left: calc(var(--verso-burger-width, 1.5rem) + 1.6rem); padding-right: 0.4rem; }
+  .pg-home { width: 28px; height: 28px; }
+}

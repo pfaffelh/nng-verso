@@ -91,6 +91,19 @@
     document.querySelectorAll('input[placeholder="Search..."]').forEach(i => { i.placeholder = 'Suchen …' })
   }
   // The switch in the header: EN | DE. Changing the language reloads the page; progress is kept.
+  // The die top left, the mark of the whole site: back to the start page with all games (the user,
+  // 2026-12-16). In the place of Verso's logo; on a phone, where Verso hides that place, after the menu.
+  function homeButton() {
+    const spot = document.querySelector('header .header-logo-wrapper')
+    if (!spot || spot.querySelector('.pg-home')) return
+    const a = document.createElement('a')
+    a.className = 'pg-home'; a.href = '/'
+    a.title = LANG === 'de' ? 'Alle Spiele' : 'All games'
+    a.setAttribute('aria-label', a.title)
+    a.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="#fdfaf3" stroke="#2b3a55" stroke-width="4"/>'
+      + '<g fill="#2b3a55"><circle cx="19" cy="19" r="6"/><circle cx="45" cy="19" r="6"/><circle cx="32" cy="32" r="6"/><circle cx="19" cy="45" r="6"/><circle cx="45" cy="45" r="6"/></g></svg>'
+    spot.append(a)
+  }
   function languageSwitch() {
     const header = document.querySelector('header')
     if (!header || header.querySelector('.pg-langs')) return
@@ -1211,6 +1224,7 @@
     applyLang()
     translatePage()
     languageSwitch()
+    homeButton()
     serverLifecycle()
     loadCatalogue().finally(() => {}); stage()
     startButton()
