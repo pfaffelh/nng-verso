@@ -38,6 +38,8 @@ Settings (environment):
              time; no address), for server/stats.py; without it, events are dropped
   WARM       a folder of contexts (*.lean): each process elaborates them after its start, in the
              background, so that the first player of a context does not wait for it (some seconds)
+  SERVERSTATS a file to which the server appends one line a minute: its requests (outcomes, times),
+             restarts, memory, CPU, and how many players there are; for serverstats.py
 
 Lean gets each proof as one command (`<statement> := by` and its lines, the REPL's command mode), and
 the goals after each line come from Lean's info tree; the REPL's tactic mode (experimental) is not used.
@@ -64,6 +66,108 @@ BUDGET = 2 * TIMEOUT  # seconds for one request with all its lines; then it ends
 BODY = 256 * 1024   # the largest request (the context, Lean/Rules.lean, is sent with each start: 64 KB since 2026-12-10)
 EVENTS = Path(os.path.expanduser(os.environ['EVENTS'])) if os.environ.get('EVENTS') else None
 events_lock = threading.Lock()
+# What the server does, per minute, for comparing it with lean4game's server (serverstats.py): requests
+# and their outcomes, how long they took and waited for a process, restarts, memory and CPU, and how many
+# players there are; nothing about a single player (the ids of the events are kept only to count them,
+# for 5 minutes, in memory).
+SERVERSTATS = Path(os.path.expanduser(os.environ['SERVERSTATS'])) if os.environ.get('SERVERSTATS') else None
+BUCKETS = (50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000)  # ms: a time counts for the first bucket it is below
+
+
+def bucket(ms):
+    return next((k for k, b in enumerate(BUCKETS) if ms < b), len(BUCKETS))
+
+
+class Load:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.seen = {}  # the id of a player (of the events) -> when last seen
+        self.cgroup = None
+        with contextlib.suppress(OSError, IndexError):
+            self.cgroup = Path('/sys/fs/cgroup') / Path('/proc/self/cgroup').read_text().split('\n')[0].split('::', 1)[1].lstrip('/')
+        self.reset()
+
+    def reset(self):
+        self.requests = {}  # path -> outcome -> count
+        self.ms = {}  # path -> counts per bucket
+        self.ms_sum, self.ms_max = {}, {}
+        self.waits = [0] * (len(BUCKETS) + 1)
+        self.restarts = self.kills = 0
+        self.repl_max = self.service_max = 0
+
+    def request(self, path, outcome, ms):
+        with self.lock:
+            self.requests.setdefault(path, {}).setdefault(outcome, 0)
+            self.requests[path][outcome] += 1
+            if outcome == 'busy':  # (refused at once: not a time Lean took)
+                return
+            self.ms.setdefault(path, [0] * (len(BUCKETS) + 1))[bucket(ms)] += 1
+            self.ms_sum[path] = self.ms_sum.get(path, 0) + round(ms)
+            self.ms_max[path] = max(self.ms_max.get(path, 0), round(ms))
+
+    def waited(self, secs):
+        with self.lock:
+            self.waits[bucket(secs * 1000)] += 1
+
+    def restart(self):
+        with self.lock:
+            self.restarts += 1
+
+    def kill(self):
+        with self.lock:
+            self.kills += 1
+
+    def player(self, pid):
+        with self.lock:
+            self.seen[pid] = time.time()
+
+    def read(self, name):
+        with contextlib.suppress(OSError, TypeError):
+            return (self.cgroup / name).read_text()
+        return None
+
+    def usage(self):
+        """The memory of the service (bridge and REPLs, its cgroup) in bytes, and its CPU time in s."""
+        mem = self.read('memory.current')
+        cpu = re.search(r'usage_usec (\d+)', self.read('cpu.stat') or '')
+        return (int(mem) if mem else None), (int(cpu[1]) / 1e6 if cpu else None)
+
+    def run(self):
+        """Every 5 seconds the memory, every minute one line."""
+        _, cpu0 = self.usage()
+        t0 = time.time()
+        while True:
+            for _ in range(12):
+                time.sleep(5)
+                repl = sum(w.rss() for w in list(workers) if w.p)
+                service, _ = self.usage()
+                with self.lock:
+                    self.repl_max = max(self.repl_max, repl)
+                    self.service_max = max(self.service_max, service or 0)
+            service, cpu = self.usage()
+            t = time.time()
+            meminfo = dict(re.findall(r'(\w+):\s+(\d+)', Path('/proc/meminfo').read_text()))
+            with self.lock:
+                self.seen = {p: s for p, s in self.seen.items() if t - s < 300}
+                line = {
+                    't': int(t), 'requests': self.requests, 'ms': self.ms, 'msSum': self.ms_sum, 'msMax': self.ms_max,
+                    'wait': self.waits, 'restarts': self.restarts, 'kills': self.kills,
+                    'players': len(self.seen), 'sessions': sum(1 for s in list(sessions.values()) if t - s.used < 300),
+                    'repls': len(workers), 'replGb': round(repl / 2**30, 2), 'replGbMax': round(self.repl_max / 2**30, 2),
+                    'serviceGb': round((service or 0) / 2**30, 2), 'serviceGbMax': round(self.service_max / 2**30, 2),
+                    'cpu': round((cpu - cpu0) / (t - t0), 3) if cpu is not None and cpu0 is not None else None,
+                    'machineMemory': round(1 - int(meminfo['MemAvailable']) / int(meminfo['MemTotal']), 3),
+                    'load1': round(os.getloadavg()[0], 2),
+                }
+                self.reset()
+            cpu0, t0 = cpu, t
+            with contextlib.suppress(OSError), SERVERSTATS.open('a') as f:
+                f.write(json.dumps(line) + '\n')
+
+
+load = Load()
+
+
 # the fields of an event, and what each may be
 EVENT_FIELDS = {
     'id': lambda v: isinstance(v, str) and re.fullmatch(r'[0-9a-f]{16,32}', v),
@@ -88,6 +192,7 @@ def event(raw):
     ev = {'t': int(time.time())} | {k: v for k, v in req.items() if k in EVENT_FIELDS and EVENT_FIELDS[k](v)}
     if not all(k in ev for k in ('id', 'ev', 'world', 'level')):
         return
+    load.player(ev['id'])
     with events_lock, EVENTS.open('a') as f:
         f.write(json.dumps(ev, ensure_ascii=False) + '\n')
 IDLE = 3 * 3600    # a session not used for this long is forgotten
@@ -140,6 +245,8 @@ class Repl:
         self.out = queue.Queue()
         threading.Thread(target=lambda p, q: ([q.put(l) for l in p.stdout], q.put(None)), args=(self.p, self.out), daemon=True).start()
         self.generation += 1
+        if self.generation > 1:
+            load.restart()
         self.contexts = {}
         t0 = time.time()
         self.base = self.ask({'cmd': BASE}, 900)['env']
@@ -167,8 +274,10 @@ class Repl:
             raise OverflowError('Lean is busy, please try again in a moment')
         self.waiting += 1
         try:
+            t = time.time()
             if not self.lock.acquire(timeout=WAIT):
                 raise OverflowError('Lean is busy, please try again in a moment')
+            load.waited(time.time() - t)
             try:
                 yield self
                 if self.rss() > MEMORY / 2:
@@ -233,6 +342,7 @@ def watch():
         for w in workers:
             if w.p and w.rss() > MEMORY:
                 print(f"{time.strftime('%H:%M:%S')} REPL {w.n} above {MEMORY / 2**30:.0f} GB: killed", flush=True)
+                load.kill()
                 with contextlib.suppress(ProcessLookupError):
                     os.killpg(w.p.pid, signal.SIGKILL)
         for sid, s in list(sessions.items()):
@@ -446,6 +556,9 @@ class Handler(BaseHTTPRequestHandler):
         outcome = ' '.join(outcome.split())[:90]
         # (no address of the visitor: the user, 2026-12-05)
         print(f"{time.strftime('%H:%M:%S')} {getattr(self, 'what', self.path)} → {outcome} ({(time.time() - getattr(self, 't0', time.time())) * 1000:.0f} ms)", flush=True)
+        load.request(self.path.split('?')[0][:20], obj['error'].get('kind', 'error') if 'error' in obj
+                     else 'lean error' if bad else 'solved' if outcome == 'solved' else 'ok',
+                     (time.time() - getattr(self, 't0', time.time())) * 1000)
         body = json.dumps(obj).encode()
         self.send_response(code)
         self.cors()
@@ -519,5 +632,7 @@ if __name__ == '__main__':
         t.join()
     workers.sort(key=lambda w: w.n)
     threading.Thread(target=watch, daemon=True).start()
+    if SERVERSTATS:
+        threading.Thread(target=load.run, daemon=True).start()
     print(f"{len(workers)} REPL{'s' if len(workers) > 1 else ''}{' in bubblewrap' if SANDBOX else ''}, at http://127.0.0.1:{port}/", flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), Handler).serve_forever()
