@@ -17,7 +17,7 @@
   'use strict'
 
   let LANG = 'en'
-  try { LANG = localStorage.getItem('nng:lang') === 'de' ? 'de' : 'en' } catch {}
+  try { LANG = (['nng:lang', 'home:lang', 'pg:lang', 'fg:lang', 'nng:lang'].map(k => localStorage.getItem(k)).find(v => v === 'de' || v === 'en') ?? ((navigator.language || '').toLowerCase().startsWith('de') ? 'de' : 'en')) } catch {}
   const DE = {
     'Tips': 'Tipps', 'Tip': 'Tipp', 'Got it': 'Verstanden', 'Close': 'Schließen', 'Restart': 'Neu', 'Next': 'Weiter', 'Next ›': 'Weiter ›',
     'Next world ›': 'Nächste Welt ›', 'Undo': 'Zurück', 'Start over': 'Neu anfangen', 'Proof': 'Beweis', 'Run': 'Ausführen',
@@ -115,7 +115,7 @@
       const b = el('button', 'pg-langbtn' + (LANG === l ? ' pg-current' : ''), l.toUpperCase())
       b.type = 'button'
       b.setAttribute('aria-pressed', l === LANG)
-      b.addEventListener('click', () => { if (l === LANG) return; store.set('nng:lang', l); location.reload() })
+      b.addEventListener('click', () => { if (l === LANG) return; for (const k of ['home:lang', 'pg:lang', 'fg:lang', 'nng:lang']) store.set(k, l); location.reload() })
       box.append(b)
     }
     header.append(box)
