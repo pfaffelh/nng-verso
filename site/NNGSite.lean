@@ -8,7 +8,7 @@ open NNGSite
 #doc (Manual) "Natural Number Game" =>
 
 %%%
-authors := ["Kevin Buzzard and Jon Eugster (nng4); this version: Peter Pfaffelhuber"]
+authors := ["Kevin Buzzard and Jon Eugster (nng4)"]
 %%%
 
 :::worldMap
