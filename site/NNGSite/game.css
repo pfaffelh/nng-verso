@@ -223,7 +223,7 @@ html.pg-playing .prev-next-buttons { display: none !important; }
 .pg-tip-full > * { width: 100%; max-width: 64rem; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 .pg-tip-full .pg-tip-top { cursor: default; }
 .pg-tip-full .pg-tip-body { font-size: 1.1em; line-height: 1.5; }
-.pg-tip-full .pg-tip-body pre { white-space: pre; font-size: 0.9em; background: #f6efe2; border-radius: 8px; padding: 0.6em 0.9em; overflow-x: auto; }
+.pg-tip-full .pg-tip-body pre { white-space: pre; font-size: 0.9em; background: #f2f2f0; border: 1px solid #deddd8; border-radius: 8px; padding: 0.6em 0.9em; overflow-x: auto; }
 .pg-intro-art svg { display: block; width: 100%; max-width: 20rem; height: auto; margin: 0 auto 0.6em; }
 .pg-art-num { font: 18px var(--verso-structure-font-family, sans-serif); fill: #333; }
 .pg-art-label { font: bold 18px var(--verso-code-font-family, monospace); fill: #8a5a16; }
