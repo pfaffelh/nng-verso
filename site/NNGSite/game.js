@@ -94,11 +94,14 @@
   // The die top left, the mark of the whole site: back to the start page with all games (the user,
   // 2026-12-16). In the place of Verso's logo; on a phone, where Verso hides that place, after the menu.
   function homeButton() {
+    // (and the title of the game: back to its front page, the progress stays, the user)
+    const title = document.querySelector('header .header-title')
+    if (title) title.title = LANG === 'de' ? 'Zurück zum Anfang dieses Spiels. Dein Spielstand bleibt erhalten.' : 'Back to the start of this game. Your progress is kept.'
     const spot = document.querySelector('header .header-logo-wrapper')
     if (!spot || spot.querySelector('.pg-home')) return
     const a = document.createElement('a')
     a.className = 'pg-home'; a.href = '/'
-    a.title = LANG === 'de' ? 'Alle Spiele' : 'All games'
+    a.title = LANG === 'de' ? 'Alle Spiele. Dein Spielstand bleibt erhalten.' : 'All games. Your progress is kept.'
     a.setAttribute('aria-label', a.title)
     a.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="12" fill="#fdfaf3" stroke="#2b3a55" stroke-width="4"/>'
       + '<g fill="#2b3a55"><circle cx="19" cy="19" r="6"/><circle cx="45" cy="19" r="6"/><circle cx="32" cy="32" r="6"/><circle cx="19" cy="45" r="6"/><circle cx="45" cy="45" r="6"/></g></svg>'
