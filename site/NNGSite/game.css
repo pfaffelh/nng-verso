@@ -109,7 +109,7 @@ header .pg-langs { align-self: center; margin: 0 0.8em 0 0.5em; flex-shrink: 0; 
 .pg-chip { font: 0.85em var(--verso-code-font-family, monospace); background: white; border: 1px solid #c9b48f; border-radius: 14px; padding: 0.3em 0.7em; cursor: pointer; }
 .pg-chip-new { border-color: #2e6fb8; box-shadow: 0 0 0 2px #cfe0f5; }
 .pg-chip-lemma { background: #eef8ef; border-color: #2e8b37; }
-.pg-chip-simp::after { content: 'simp'; font-size: .6em; vertical-align: super; margin-left: .3em; color: #a0670a; font-family: system-ui, sans-serif; }
+.pg-chip-simp::after { content: 'simp'; font-size: .6em; vertical-align: super; margin-left: .3em; color: #6d3f78; font-family: system-ui, sans-serif; }
 .pg-chip-on { background: #e6d6ea; }
 
 .pg-inv-sig { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9em; line-height: 1.5; }
@@ -160,13 +160,13 @@ html.pg-playing .prev-next-buttons { display: none !important; }
   border: 1px solid #6d3f78; border-radius: 8px; padding: 0.45em 0.9em; min-height: 40px; cursor: pointer;
 }
 .pg-toolbar .pg-button:hover { background: #5a3263; }
-.pg-toolbar .pg-button[aria-pressed="true"] { background: #7a4f14; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3); }
-.pg-toolbar .pg-button:disabled { background: #dcc8a6; border-color: #dcc8a6; cursor: default; }
+.pg-toolbar .pg-button[aria-pressed="true"] { background: #4f2b58; box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.3); }
+.pg-toolbar .pg-button:disabled { background: #cbb8cf; border-color: #cbb8cf; cursor: default; }
 .pg-toolbar .pg-button[hidden] { display: none; }
 .pg-toolbar .pg-tips-button { margin-left: auto; }
 .pg-toolbar .pg-bar-slider { display: flex; align-items: center; gap: 0.4em; margin: 0 0 0 0.6em; white-space: nowrap; }
 .pg-toolbar .pg-bar-slider[hidden] { display: none; }
-.pg-toolbar .pg-bar-slider input { width: 8rem; accent-color: #b07a2a; }
+.pg-toolbar .pg-bar-slider input { width: 8rem; accent-color: #6d3f78; }
 @media (max-width: 600px) { .pg-toolbar .pg-bar-slider { margin: 0; } .pg-toolbar .pg-bar-slider input { width: 5.5rem; } }
 .pg-toolbar .pg-ico, .pg-toolbar .pg-short { display: none; }
 .pg-toolbar .pg-next-button { background: #2e8b37; border-color: #2e8b37; }
@@ -315,7 +315,7 @@ html.pg-playing .prev-next-buttons { display: none !important; }
 .pg-start-reset-button:hover { text-decoration: underline; }
 .pg-start-reset-q { margin-bottom: 0.3em; }
 .pg-start-reset-yes { background: #b5482f; color: white; border: 1px solid #b5482f; }
-.pg-start-reset-no { background: none; border: 1px solid #b08a4a; }
+.pg-start-reset-no { background: none; border: 1px solid #8e6a96; }
 html.pg-front main section:has(> ol.section-toc) { display: none; }
 html.pg-front .prev-next-buttons { display: none !important; }
 
@@ -504,7 +504,7 @@ table.pg-truth { border-collapse: collapse; font-size: 0.95em; }
 .pg-tab { border: none; background: white; padding: 0.2em 0.8em; font: inherit; font-family: var(--verso-structure-font-family, sans-serif); cursor: pointer; color: #4f2b58; white-space: nowrap; }
 .pg-tab + .pg-tab { border-left: 1.5px solid #c9b48f; }
 .pg-tab.pg-tab-on { background: #e6d6ea; font-weight: bold; color: #2e1834; }
-.pg-tab:disabled { color: #b8a88a; cursor: not-allowed; }
+.pg-tab:disabled { color: #b3a0b8; cursor: not-allowed; }
 /* the board's solution beside the proof: a picture, folded on phones */
 .pg-goals > .pg-next { margin-top: 0.5rem; }
 /* a half solved: green, as the dots */
