@@ -3,12 +3,9 @@
 # serves the sites): the Natural Number Game in the style of the probability game
 # (https://github.com/pfaffelh/nng-verso, branch main) at /nng-repl/, with a bridge of its own
 # (repl/bridge.py as the user service nng-repl-bridge, port 8092; the probability game's
-# server/nginx.conf passes /nng-repl/lean/ to it); and the same
-# site at /nng-hhu/, built with NNG_SERVER=/hhu: it plays against the Lean Game Server of the HHU
-# through the proxy /hhu/ (nginx.conf), so that the two can be compared side by side.
+# server/nginx.conf passes /nng-repl/lean/ to it).
 #   ~/lean/nng-repl/          nng-verso, branch main, with its submodule nng4 (built: Lean and the game data)
 #   ~/lean/sites/nng-repl/    the built site (Lean: our REPL)
-#   ~/lean/sites/nng-hhu/     the same site, Lean: the HHU's server
 #   ~/lean/nng-repl-allowed.txt, ~/lean/nng-repl-contexts/   the context the bridge accepts, and elaborates ahead
 # The REPL is the one of the probability game (~/lean/repl, at the Lean version of its journal); nng4
 # must have the same Lean version.
@@ -39,7 +36,10 @@ render() {
   rm -rf $L/sites/$name.old && { [ -d $L/sites/$name ] && mv $L/sites/$name $L/sites/$name.old || true; } && mv $L/sites/$name.new $L/sites/$name && rm -rf $L/sites/$name.old
 }
 render nng-repl NNG_SERVER=
-render nng-hhu NNG_SERVER=/hhu NNG_GAME=leanprover-community/nng4
+# (the same site against the HHU's server, /nng-hhu/, is gone since 2026-12-16, the user)
+rm -rf $L/sites/nng-hhu
+# (the sitemap of the whole site, with the pages of this game: the probability game's server/sitemap.py)
+[ -f $L/probability-game/server/sitemap.py ] && python3 $L/probability-game/server/sitemap.py $L/sites || true
 ctx=$N/site/NNGSite/context.lean
 sha256sum $ctx > $L/nng-repl-allowed.txt
 rm -rf $L/nng-repl-contexts && mkdir -p $L/nng-repl-contexts && cp $ctx $L/nng-repl-contexts/$(sha256sum $ctx | cut -c1-16).lean
