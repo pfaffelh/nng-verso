@@ -526,7 +526,7 @@ table.pg-truth { border-collapse: collapse; font-size: 0.95em; }
 .pg-inv-lex { font-weight: normal; font-size: 0.85em; margin-left: 0.5em; color: #2b3b58; }
 /* the choice of a tactic (cases: x or y), right at its chip */
 .pg-inv-group { position: relative; }
-.pg-chip-pop-above { position: absolute; z-index: 6; margin-left: 0; white-space: nowrap; visibility: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+.pg-chip-pop-above { position: absolute; z-index: 60; margin-left: 0; white-space: nowrap; visibility: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
 .pg-chip-pop { display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.3rem; margin-left: -0.15rem; border: 1.5px solid #2e6fb8; border-radius: 999px; background: #eef4fc; }
 .pg-chip-x { border: none; background: none; color: #2b3b58; cursor: pointer; padding: 0 0.2em; font: inherit; }
 /* an input of a circuit: an empty circle as in the table (its value in the row shown) */

@@ -265,6 +265,8 @@
   let HOVER = null
   function hoverShow(chip, sig, text) {
     hoverHide()
+    // (a choice bubble is open: it stays on top, no statement box over it, the user 2026-12-19)
+    if ([...document.querySelectorAll('.pg-chip-pop')].some(p => p.isConnected && p.offsetParent)) return
     HOVER = document.createElement('div'); HOVER.className = 'pg-chip-peek pg-chip-hover'
     const c = document.createElement('code'); c.className = 'pg-inv-sig'; c.textContent = sig
     const d = document.createElement('div'); d.textContent = text ?? ''
@@ -407,7 +409,10 @@
       // (a tip in the proof, at an item, the gap or the statement: right at it, on a phone too)
       const near = has && !!a.closest('.pg-proof')
       // (the strip: where the bubble goes when it is one)
-      if (stage && (!has || (!WIDE.matches && !near))) {
+      // (an item of the inventory or a key on a large screen: the tip in the left column too, the item lit;
+      // beside it, the bubble lay over the input line, the user 2026-12-19)
+      const side = has && WIDE.matches && !!a.closest('.pg-inventory, .pg-keys')
+      if (stage && (!has || side || (!WIDE.matches && !near))) {
         const at = WIDE.matches ? stage.querySelector(':scope > .pg-stage-top') : stage.querySelector(':scope > .pg-status')
         if (at && (WIDE.matches ? at.nextElementSibling !== strip : at.previousElementSibling !== strip)) WIDE.matches ? at.after(strip) : at.before(strip)
         if (card.parentNode !== strip) strip.append(card)
@@ -752,6 +757,7 @@
       this.put(ways[0]?.[1] ?? `rw [${n}]`)
     }
     choicePop() {
+      hoverHide()
       const pop = el('span', 'pg-chip-pop')
       for (const o of this.choice.options) {
         const c = el('button', 'pg-chip pg-chip-choice', o.label); c.type = 'button'; c.title = o.text
@@ -963,7 +969,8 @@
             const pop = this.choicePop(); pop.classList.add('pg-chip-pop-above'); group.append(pop)
             requestAnimationFrame(() => {
               pop.style.left = `${Math.max(0, Math.min(b.offsetLeft, group.clientWidth - pop.offsetWidth))}px`
-              pop.style.top = `${b.offsetTop - pop.offsetHeight - 4}px`; pop.style.visibility = 'visible'
+              // (below the item, so that it never goes out of view above, the user 2026-12-19)
+              pop.style.top = `${b.offsetTop + b.offsetHeight + 4}px`; pop.style.visibility = 'visible'
             })
           }
         }
