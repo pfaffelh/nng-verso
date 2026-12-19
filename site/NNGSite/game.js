@@ -25,7 +25,7 @@
     'no goals': 'keine Ziele', '+ {n} more': '+ {n} weitere', 'the statement': 'die Aussage', 'goal 1 of {n}': 'Ziel 1 von {n}', 'goal {i} of {n}': 'Ziel {i} von {n}',
     '→ {n} goals': '→ {n} Ziele', '✓ goal closed, {n} left': '✓ Ziel geschlossen, noch {n}', 'Remove the proof from this line on': 'Den Beweis ab dieser Zeile entfernen',
     'goal 1 of {n}: the next line works on this one': 'Ziel 1 von {n}: die nächste Zeile arbeitet an diesem',
-    'backwards (in rw)': 'rückwärts (in rw)', 'a space: what comes next is an argument': 'ein Leerzeichen: was danach kommt, ist ein Argument',
+    'backwards (in rw)': 'rückwärts (in rw)', 'An argument in parentheses': 'Ein Argument in Klammern',
     'at an assumption: rw [t] at h': 'an einer Annahme: rw [t] at h', 'with names: cases h with c hc': 'mit Namen: cases h with c hc',
     'Delete the last word': 'Das letzte Wort löschen', 'Clear the input': 'Die Eingabe leeren', 'Keyboard': 'Tastatur', 'No keyboard': 'Keine Tastatur',
     'Type a tactic, or tap one in the inventory.': 'Tippe eine Taktik ein, oder tippe eine im Inventar an.', 'One goal left.': 'Noch ein Ziel.', '{n} goals left.': 'Noch {n} Ziele.',
@@ -735,6 +735,8 @@
     // which tactic, the player chooses (rw, apply, exact, those of the level).
     tapRule(it) {
       const v = this.input?.value ?? '', n = it.name, t = v.replace(/\s+$/, '')
+      // (the caret in open parentheses, rw [foo (▏)]: the rule goes in there, as an argument)
+      if (this.caret != null && this.caret < v.length && /\([^()]*$/.test(v.slice(0, this.caret))) return this.putTerm(n)
       this.choice = null; this.caret = null
       const set = x => { this.input.value = this.typed = x; this.render(); this.input?.focus({ preventScroll: true }) }
       if (/\[[^\]]*$/.test(v)) {
@@ -776,6 +778,17 @@
       this.input.value = this.typed = head + glue + tail; this.caret = tail ? head.length : null
       this.render(); if (tail) this.input?.focus({ preventScroll: true })
     }
+    // (the key (…): parentheses for an argument after the last rule, rw [foo (▏)], exact foo (▏), the caret
+    // inside, so that what is tapped next goes in there; it replaced ␣, whose parentheses came only with
+    // a rule tapped after it, the user 2026-12-19)
+    openArg() {
+      const [v, tail] = this.atCaret(), r = v.replace(/\s+$/, '')
+      this.choice = null
+      if (!r) return
+      const closed = !tail && /^(.*\S)\s*\]$/.exec(r)
+      if (closed && /\[[^\]]*\S/.test(r) && !/[\[,←]$/.test(closed[1])) return this.around(`${closed[1]} (`, ')]')
+      this.around(`${r} (`, `)${tail}`)
+    }
     putTerm(t) {
       const [v, tail] = this.atCaret(), r = v.replace(/\s+$/, '')
       this.choice = null
@@ -811,7 +824,7 @@
       key('at', tr('at an assumption: rw [t] at h'), () => this.putTerm('at'), ' pg-key-name')
       key('with', tr('with names: cases h with c hc'), () => this.putTerm('with'), ' pg-key-name')
       key('←', tr('backwards (in rw)'), () => this.putTerm('←'), ' pg-key-name pg-key-back')
-      key('␣', tr('a space: what comes next is an argument'), () => this.putTerm(' '), ' pg-key-name')
+      key('(…)', tr('An argument in parentheses'), () => this.openArg(), ' pg-key-name')
       key('⌫', tr('Delete the last word'), () => this.erase(), ' pg-key-op')
       key('✕', tr('Clear the input'), () => { this.choice = null; this.input.value = this.typed = ''; this.render() }, ' pg-key-op')
       if (TOUCH()) key('⌨', tr(KEYBOARD ? 'No keyboard' : 'Keyboard'), () => { KEYBOARD = !KEYBOARD; this.render(); if (KEYBOARD) this.input?.focus() }, ' pg-key-op' + (KEYBOARD ? ' pg-on' : ''))
