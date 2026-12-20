@@ -5,15 +5,16 @@ the frontend's business.
 Copied from nng-verso (repl/bridge.py, ee6210b) and grown for a public server: a pool of REPL
 processes, each in a sandbox, with a time limit per request and a limit on memory.
 
-    cd ~/lean/journal && BASE="import Journal.Notes.DiscreteMeasure.Thinning" \
+    cd ~/lean/journal && BASE="import Journal.Notes.RandDoUnbundled" \
       REPL=~/lean/repl/.lake/build/bin/repl python3 -I bridge.py [port]      (default port 8091)
+
+GET  /health                                             → {"repls", "of", "sessions"}; 503 when no REPL runs
 
 POST /start {"context": "open ProbGame", "statement": "example (p : I) : … = …"}
                                                          → {"session", "state": {"id", "goals", "solved"}}
-POST /simp  {"context", "open": "DiscreteMeasure", "vars": "(p : unitInterval)", "rules": "coin_not', …", "expr": "(coin p).map not"}
-                                                         → {"result": "coin (σ p)"}: the normal form of `expr`
-                                                           by `#simp only [rules]`
 POST /event {"id", "ev", "world", "level", …}             → 204: what a player did (game.js, track), appended to EVENTS
+                                                          with `pref`, the browser's first language (only `fr` of
+                                                          `fr-CH,fr;q=0.9`), as the statistics of lean4game have it
 POST /check {"session", "proof": "rw [h]\nrfl"}         → the proof state as lean4game's Game.getProofState
                                                            gives it (steps, diagnostics, completed)
                                                            with "hovers": true, the last step also has "hovers": its goals
@@ -31,7 +32,9 @@ Settings (environment):
              restarted when it is idle, since a REPL keeps every state it has made
   SANDBOX=1  each REPL runs in bubblewrap: no network, the file system read-only and only the
              toolchain, the project and the REPL visible, so that Lean code from visitors (`#eval`
-             with IO) can neither reach out nor read the home directory
+             with IO) can neither reach out nor read the home directory.
+             Without it (a developer's machine) only pages of this machine may ask: a request from
+             a page elsewhere on the web (its Origin) is refused, since Lean code runs unguarded
   ALLOWED    a file with a SHA-256 of an accepted context per line (`sha256sum Lean/*.lean`);
              without it, any context
   EVENTS     a file to which POST /event appends what players do (one JSON object a line, with the
@@ -64,6 +67,11 @@ QUEUE = 8          # requests waiting for one process; beyond that the server is
 WAIT = 30          # seconds a request waits for its process; beyond that the server is busy, too
 BUDGET = 2 * TIMEOUT  # seconds for one request with all its lines; then it ends (asked again, it goes on)
 BODY = 256 * 1024   # the largest request (the context, Lean/Rules.lean, is sent with each start: 64 KB since 2026-12-10)
+LINES = 300        # the longest proof, in lines (what is kept of a proof grows with the square of it)
+RUNS = 400         # the proofs kept for one session; beyond that they are forgotten, and asked again
+SESSIONS = 20000   # the sessions kept; beyond that the oldest go
+# a page of this machine (its Origin), for a bridge without SANDBOX
+LOCAL = re.compile(r'^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$')
 EVENTS = Path(os.path.expanduser(os.environ['EVENTS'])) if os.environ.get('EVENTS') else None
 events_lock = threading.Lock()
 # What the server does, per minute, for comparing it with lean4game's server (serverstats.py): requests
@@ -171,7 +179,7 @@ load = Load()
 # the fields of an event, and what each may be
 EVENT_FIELDS = {
     'id': lambda v: isinstance(v, str) and re.fullmatch(r'[0-9a-f]{16,32}', v),
-    'ev': lambda v: v in ('open', 'time', 'board', 'solved', 'line', 'wrong', 'tips', 'diag'),
+    'ev': lambda v: v in ('open', 'time', 'board', 'solved', 'line', 'wrong', 'tips'),
     'world': lambda v: isinstance(v, str) and re.fullmatch(r'[\w-]{1,60}', v),
     'level': lambda v: isinstance(v, int) and 0 <= v <= 200,
     'lang': lambda v: v in ('en', 'de'),
@@ -182,8 +190,27 @@ EVENT_FIELDS = {
 }
 
 
-def event(raw):
-    """Appends one event of a player to EVENTS: only the known fields, each as it may be."""
+def preferred_language(header):
+    """The primary language of the browser's first language in `Accept-Language`, e.g. `fr` for
+    `fr-CH,fr;q=0.9,en;q=0.8`, or `unknown`: as lean4game's statistics (server/src/stats.ts there)."""
+    ranked = []
+    for n, part in enumerate((header or '').split(',')):
+        tag, _, q = part.strip().partition(';q=')
+        try:
+            weight = float(q) if q else 1.0
+        except ValueError:
+            weight = 0.0
+        if tag and tag != '*' and weight > 0:
+            ranked.append((-weight, n, tag))
+    if not ranked:
+        return 'unknown'
+    primary = min(ranked)[2].split('-')[0]
+    return primary.lower() if re.fullmatch(r'[A-Za-z]{2,3}', primary) else 'unknown'
+
+
+def event(raw, languages=''):
+    """Appends one event of a player to EVENTS: only the known fields, each as it may be, and the
+    browser's first language from `languages` (the header Accept-Language)."""
     if not EVENTS:
         return
     req = json.loads(raw)
@@ -192,6 +219,7 @@ def event(raw):
     ev = {'t': int(time.time())} | {k: v for k, v in req.items() if k in EVENT_FIELDS and EVENT_FIELDS[k](v)}
     if not all(k in ev for k in ('id', 'ev', 'world', 'level')):
         return
+    ev['pref'] = preferred_language(languages)
     load.player(ev['id'])
     with events_lock, EVENTS.open('a') as f:
         f.write(json.dumps(ev, ensure_ascii=False) + '\n')
@@ -230,6 +258,7 @@ class Repl:
     def __init__(self, n):
         self.n, self.generation, self.waiting = n, 0, 0
         self.lock = threading.RLock()
+        self.count = threading.Lock()  # for `waiting`: requests come in threads
         self.p = None
         with self.lock:
             self.start()
@@ -240,8 +269,9 @@ class Repl:
                 os.killpg(self.p.pid, signal.SIGKILL)
             self.p.wait()
         cmd, env = COMMAND
+        # (stderr, a panic or a stack overflow of Lean, with the server's own: the journal of the service)
         self.p = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, text=True, bufsize=1, start_new_session=True)
+                                  text=True, bufsize=1, start_new_session=True)
         self.out = queue.Queue()
         threading.Thread(target=lambda p, q: ([q.put(l) for l in p.stdout], q.put(None)), args=(self.p, self.out), daemon=True).start()
         self.generation += 1
@@ -270,9 +300,10 @@ class Repl:
         """The process for one request: waits for it, and restarts it afterwards if it has grown.
         Every request counts for the queue, a line of a proof as well as a new statement; and none
         waits longer than WAIT (the game asks again for a while, then says that Lean is busy)."""
-        if self.waiting >= QUEUE:
-            raise OverflowError('Lean is busy, please try again in a moment')
-        self.waiting += 1
+        with self.count:
+            if self.waiting >= QUEUE:
+                raise OverflowError('Lean is busy, please try again in a moment')
+            self.waiting += 1
         try:
             t = time.time()
             if not self.lock.acquire(timeout=WAIT):
@@ -286,7 +317,8 @@ class Repl:
             finally:
                 self.lock.release()
         finally:
-            self.waiting -= 1
+            with self.count:
+                self.waiting -= 1
 
     def rss(self):
         """The memory of the process and its children (its process group): their own memory
@@ -459,6 +491,8 @@ class Session:
                     res['tails'][t] = json.loads(out[t]) if t in out else None
                 except ValueError:
                     res['tails'][t] = None
+        if len(self.runs) > RUNS:
+            self.runs.clear()
         self.runs[tactics] = res
         # (the proofs before the first error: their goals are known now, their tails not)
         e = min(errors) if errors else n
@@ -515,31 +549,41 @@ COMMAND = None
 UNREADABLE = set()  # (context, tail): tails a context does not have
 workers = []
 sessions = {}
-forms = {}  # (context, vars, rules, expr, open) → the answer
-
-
-def normal_form(req):
-    """The normal form of an expression by `#simp only [rules]`, in a context (elaborated once)."""
-    key = (req.get('context', ''), req.get('vars', ''), req.get('rules', ''), req['expr'], req.get('open', ''))
-    if key not in forms:
-        with worker().use() as w:
-            cmd = (f"open {key[4]} in\n" if key[4] else '') + (f"variable {key[1]} in\n" if key[1] else '') + f"#simp only [{key[2]}] => {key[3]}"
-            r = w.ask({'cmd': cmd, 'env': w.context(key[0])})
-        infos = [m['data'] for m in r.get('messages', []) if m.get('severity') == 'info']
-        if len(forms) > 100_000:
-            forms.clear()
-        forms[key] = {'error': {'kind': 'lean', 'message': '\n'.join(errors_of(r))}} if errors_of(r) or not infos else {'result': infos[-1].strip()}
-    return forms[key]
 
 
 class Handler(BaseHTTPRequestHandler):
+    def origin_ok(self):
+        """In the sandbox any page may ask (the public server). Without it, only a page of this
+        machine: Lean code would run unguarded for any page the developer has open in a browser."""
+        o = self.headers.get('Origin')
+        return SANDBOX or not o or bool(LOCAL.match(o))
+
     def cors(self):
-        self.send_header('Access-Control-Allow-Origin', '*')
+        o = self.headers.get('Origin')
+        if SANDBOX:
+            self.send_header('Access-Control-Allow-Origin', '*')
+        elif o and LOCAL.match(o):
+            self.send_header('Access-Control-Allow-Origin', o)
+            self.send_header('Vary', 'Origin')
+        else:
+            return
         self.send_header('Access-Control-Allow-Headers', 'Content-Type')
-        self.send_header('Access-Control-Allow-Methods', 'POST, OPTIONS')
-        # (a page on the web may then ask a bridge on 127.0.0.1, e.g. through an SSH tunnel: Chrome's
-        # Private Network Access)
-        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+
+    def do_GET(self):
+        """/health: how many REPLs run, for server/deploy.sh and for whoever watches the server."""
+        if self.path != '/health':
+            self.send_response(404)
+            self.end_headers()
+            return
+        alive = sum(1 for w in workers if w.p and w.p.poll() is None)
+        body = json.dumps({'repls': alive, 'of': POOL, 'sessions': len(sessions)}).encode()
+        self.send_response(200 if alive else 503)
+        self.cors()
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -574,29 +618,34 @@ class Handler(BaseHTTPRequestHandler):
             if n > BODY:
                 return self.answer({'error': {'kind': 'size', 'message': 'the request is too large'}}, 413)
             raw = self.rfile.read(n) or b'{}'
+            if not self.origin_ok():
+                return self.answer({'error': {'kind': 'origin', 'message': 'this server answers only pages of this machine'}}, 403)
             if self.path == '/event':
                 # (quietly: no line in the log, no answer but 204; a broken event is dropped)
                 with contextlib.suppress(Exception):
-                    event(raw)
+                    event(raw, self.headers.get('Accept-Language', ''))
                 self.send_response(204)
                 self.cors()
                 self.end_headers()
                 return
             req = json.loads(raw)
-            self.what = f"{self.path} {req.get('statement', '')[:50] or req.get('expr', '')[:70] or (req.get('tactic') or (req.get('proof') or '').strip().replace(chr(10), '; '))[:60]}"
+            self.what = f"{self.path} {req.get('statement', '')[:50] or (req.get('proof') or '').strip().replace(chr(10), '; ')[:60]}"
 
             if self.path == '/start':
+                if len(sessions) >= SESSIONS:
+                    for old in sorted(sessions, key=lambda k: sessions[k].used)[:SESSIONS // 4]:
+                        sessions.pop(old, None)
                 sid = uuid.uuid4().hex[:12]
                 sessions[sid] = Session(req.get('context', ''), req['statement'])
                 return self.answer({'session': sid, 'state': sessions[sid].start})
-            if self.path == '/simp':
-                return self.answer(normal_form(req))
             s = sessions.get(req.get('session'))
             if not s:
                 return self.answer({'error': {'kind': 'session', 'message': 'unknown session'}}, 404)
             s.used = time.time()
             with s.worker.use():
                 if self.path == '/check':
+                    if (req.get('proof') or '').count('\n') >= LINES:
+                        return self.answer({'error': {'kind': 'size', 'message': 'the proof is too long'}}, 413)
                     info = req.get('info')
                     if info is not None and (not isinstance(info, str) or '\n' in info or len(info) > 200):
                         return self.answer({'error': {'kind': 'info', 'message': 'info: one tactic'}}, 400)
@@ -611,8 +660,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError as e:
             # (a statement that Lean cannot read, e.g. a gap of the game filled with a term of a wrong
             # type: an answer, not a failure of the server, so that the game does not ask again)
-            if not str(e).startswith('the statement has errors'): raise
-            self.answer({'error': {'kind': 'statement', 'message': str(e).removeprefix('the statement has errors: ')}}, 200)
+            if str(e).startswith('the statement has errors'):
+                self.answer({'error': {'kind': 'statement', 'message': str(e).removeprefix('the statement has errors: ')}}, 200)
+            # (a context Lean cannot read on this server: its fault; and a request that is no JSON: an
+            # answer in both cases, the connection was closed without one until 2026-12-19)
+            elif str(e).startswith('the context has errors'):
+                self.answer({'error': {'kind': 'server', 'message': str(e)[:600]}}, 500)
+            else:
+                self.answer({'error': {'kind': 'request', 'message': 'the request cannot be read'}}, 400)
         except Exception as e:  # a request that cannot be answered must not end the server
             self.answer({'error': {'kind': 'server', 'message': f'{type(e).__name__}: {e}'}}, 500)
 
@@ -631,6 +686,12 @@ if __name__ == '__main__':
     for t in starting:
         t.join()
     workers.sort(key=lambda w: w.n)
+    if not workers:
+        # (no REPL started, e.g. the base does not build: end, so that the service shows it and starts again)
+        print('no REPL started: giving up', flush=True)
+        sys.exit(1)
+    if len(workers) < POOL:
+        print(f'only {len(workers)} of {POOL} REPLs started', flush=True)
     threading.Thread(target=watch, daemon=True).start()
     if SERVERSTATS:
         threading.Thread(target=load.run, daemon=True).start()

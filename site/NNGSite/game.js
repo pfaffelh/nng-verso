@@ -122,10 +122,12 @@
   }
 
   // Lean: the bridge at `lean/` beside the site on the server; on this computer the one on port 8092
-  // (`?backend=…` in the address sets another, kept; `?backend=` switches back).
+  // (`?backend=…` in the address sets another, kept; `?backend=` switches back; only on a page of this
+  // computer: on the public site a link with ?backend= would send a visitor's proofs elsewhere, for good)
   const BACKEND = (() => {
     const local = !/^https?:$/.test(location.protocol) || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)
     const served = local ? 'http://127.0.0.1:8092' : new URL('lean/', document.baseURI).href
+    if (!local) return served
     try {
       const q = new URLSearchParams(location.search).get('backend')
       if (q !== null) { if (q) localStorage.setItem('nng:backend', q); else localStorage.removeItem('nng:backend') }
@@ -485,10 +487,11 @@
       ok.textContent = i < steps.length - 1 ? tr('Next ›') : tr('Got it')
       place()
       s.anchor?.()?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-      place(); requestAnimationFrame(() => place()); setTimeout(place, 250)
+      place(); requestAnimationFrame(() => closed || place()); setTimeout(() => closed || place(), 250)
     }
+    let closed = false
     const close = () => {
-      tour = null; overlay.remove(); strip.remove()
+      closed = true; tour = null; overlay.remove(); strip.remove()
       document.removeEventListener('keydown', esc); document.removeEventListener('pointerdown', beside, true)
       removeEventListener('resize', place); document.removeEventListener('scroll', place, true)
       dones.forEach(f => f())
@@ -962,7 +965,7 @@
           // a long press shows what it says (a phone has no hover); a tap puts it into the input
           let timer = null
           const stop = () => { clearTimeout(timer); timer = null }
-          b.addEventListener('pointerdown', () => { stop(); timer = setTimeout(() => { timer = null; this.pressed = true; this.peek = this.peek === it.name ? null : it.name; this.render() }, 450) })
+          b.addEventListener('pointerdown', () => { stop(); this.pressed = false; timer = setTimeout(() => { timer = null; this.pressed = true; this.peek = this.peek === it.name ? null : it.name; this.render() }, 450) })
           for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, stop)
           b.addEventListener('contextmenu', e => e.preventDefault())
           b.addEventListener('click', () => {
@@ -1007,7 +1010,7 @@
       this.box.replaceChildren(main, side)
       for (const [q, y] of kept) { const e = this.box.querySelector(q); if (e && y) e.scrollTop = y }
       const end = () => { scroll.scrollTop = this.atStart() ? 0 : scroll.scrollHeight }
-      if (this.keepScroll && top) scroll.scrollTop = top; else { end(); requestAnimationFrame(end) }
+      if (this.keepScroll && top != null) scroll.scrollTop = top; else { end(); requestAnimationFrame(end) }
       this.onRendered?.()
     }
   }
