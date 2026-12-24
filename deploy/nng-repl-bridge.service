@@ -7,6 +7,9 @@ Environment=PATH=%h/.elan/bin:/usr/bin:/bin
 Environment="BASE=import Game"
 Environment=REPL=%h/lean/repl/.lake/build/bin/repl
 Environment=SANDBOX=1 POOL=1 TIMEOUT=20 MEMORY_GB=3
+# (only the games' own pages may ask, on lean.mathematik.uni-freiburg.de: another site's page gets
+# 403; a request without an Origin passes, a script can claim any; 2026-12-24)
+Environment=ORIGINS=https://lean.mathematik.uni-freiburg.de
 Environment=ALLOWED=%h/lean/nng-repl-allowed.txt
 Environment=SERVERSTATS=%h/lean/nng-server.jsonl
 Environment=WARM=%h/lean/nng-repl-contexts

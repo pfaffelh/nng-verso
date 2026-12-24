@@ -41,6 +41,11 @@ Settings (environment):
              time; no address), for server/stats.py; without it, events are dropped
   WARM       a folder of contexts (*.lean): each process elaborates them after its start, in the
              background, so that the first player of a context does not wait for it (some seconds)
+  ORIGINS    the pages that may ask, as origins separated by spaces (`https://lean.mathematik.uni-freiburg.de`):
+             a request from another site's page is refused (a browser sends the Origin with every
+             request to another site). A request without an Origin passes: a script can claim any
+             Origin, so this keeps out other web pages, not determined people. Without it, as before
+             (with SANDBOX any page)
   SERVERSTATS a file to which the server appends one line a minute: its requests (outcomes, times),
              restarts, memory, CPU, and how many players there are; for serverstats.py
 
@@ -59,6 +64,7 @@ POOL = int(os.environ.get('POOL', '1'))
 TIMEOUT = float(os.environ.get('TIMEOUT', '30'))
 MEMORY = float(os.environ.get('MEMORY_GB', '6')) * 2**30
 SANDBOX = os.environ.get('SANDBOX') == '1'
+ORIGINS = set(os.environ.get('ORIGINS', '').split())
 # the contexts this server accepts (SHA-256 of their text, one per line); without the file, any
 ALLOWED = ({l.split()[0] for l in Path(os.environ['ALLOWED']).read_text().splitlines() if l.strip() and not l.startswith('#')}
            if os.environ.get('ALLOWED') else None)
@@ -554,13 +560,23 @@ sessions = {}
 class Handler(BaseHTTPRequestHandler):
     def origin_ok(self):
         """In the sandbox any page may ask (the public server). Without it, only a page of this
-        machine: Lean code would run unguarded for any page the developer has open in a browser."""
+        machine: Lean code would run unguarded for any page the developer has open in a browser. With
+        ORIGINS, only those pages; a request without an Origin (not from a web page of another site:
+        a browser sends the Origin with every request to another site) passes, as a script can claim
+        any Origin anyway."""
         o = self.headers.get('Origin')
+        if ORIGINS:
+            return not o or o in ORIGINS
         return SANDBOX or not o or bool(LOCAL.match(o))
 
     def cors(self):
         o = self.headers.get('Origin')
-        if SANDBOX:
+        if ORIGINS:
+            if o not in ORIGINS:
+                return
+            self.send_header('Access-Control-Allow-Origin', o)
+            self.send_header('Vary', 'Origin')
+        elif SANDBOX:
             self.send_header('Access-Control-Allow-Origin', '*')
         elif o and LOCAL.match(o):
             self.send_header('Access-Control-Allow-Origin', o)
@@ -619,7 +635,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.answer({'error': {'kind': 'size', 'message': 'the request is too large'}}, 413)
             raw = self.rfile.read(n) or b'{}'
             if not self.origin_ok():
-                return self.answer({'error': {'kind': 'origin', 'message': 'this server answers only pages of this machine'}}, 403)
+                return self.answer({'error': {'kind': 'origin', 'message': 'this server answers only the pages of the games' if ORIGINS else 'this server answers only pages of this machine'}}, 403)
             if self.path == '/event':
                 # (quietly: no line in the log, no answer but 204; a broken event is dropped)
                 with contextlib.suppress(Exception):
