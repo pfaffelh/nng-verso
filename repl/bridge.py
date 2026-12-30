@@ -479,6 +479,11 @@ class Session:
                 if text.startswith('unsolved goals') and k < 0:
                     continue
                 k = min(max(k, 0), len(lines) - 1) if lines else 0
+                # (a line Lean cannot read at its end, `apply` or `exact foo ≤`: the error stands where the next line
+                # begins, which is a tail of ours; it belongs to the last line. Dropped, the line counted as taken and the
+                # proof as done, a playthrough 2026-12-30)
+                if n <= k and n and re.match(r'(unexpected|expected)', text):
+                    k = n - 1
                 if k < n and text not in errors.setdefault(k, []):  # (`a <;> b` says it once per goal)
                     errors[k].append(text)
             elif sev == 'info':
